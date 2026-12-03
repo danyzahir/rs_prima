@@ -101,6 +101,13 @@ const INITIAL_NOTIFICATIONS: NotificationEntry[] = [
   },
 ];
 
+function getActorInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationEntry[]>(INITIAL_NOTIFICATIONS);
@@ -203,11 +210,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               role="status"
             >
               <div className="relative h-[38px] w-[38px] shrink-0">
-                <img
-                  src={item.avatar}
-                  alt={item.actor}
-                  className="h-[38px] w-[38px] rounded-full bg-slate-200 object-cover object-top"
-                />
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border border-teal-200 bg-teal-600 text-[12px] font-bold tracking-wide text-white"
+                >
+                  {getActorInitials(item.actor)}
+                </span>
                 <span
                   className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500"
                   aria-hidden="true"

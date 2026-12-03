@@ -24,6 +24,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Booking Rawat Jalan',
     subtitle: 'Pendaftaran pasien rawat jalan & penerbitan nomor antrean',
   },
+  '/profile': {
+    title: 'Profil Pengguna',
+    subtitle: 'Kelola identitas akun, peran akses, dan kata sandi Anda',
+  },
   '/loket/checkin': {
     title: 'Riwayat & Check-In',
     subtitle: 'Verifikasi kedatangan pasien dan pengelolaan jadwal booking',
@@ -95,6 +99,13 @@ function getSsrSafeSession(pathname: string): AuthenticatedUser {
   };
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
   const router = useRouter();
@@ -105,9 +116,8 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
     markAsRead,
     markAllAsRead,
     archiveNotification,
-    clearNotifications,
   } = useToast();
-  const [notifTab, setNotifTab] = useState<'inbox' | 'general' | 'archived'>('inbox');
+  const [notifTab, setNotifTab] = useState<'inbox' | 'general'>('inbox');
   const [session, setSession] = useState<AuthenticatedUser>(() => getSsrSafeSession(pathname));
   const [mounted, setMounted] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -134,6 +144,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
   // Strict RBAC route guard (runs only after client sessionStorage hydration):
   useEffect(() => {
     if (!mounted || loggingOutRef.current) return;
+    if (pathname.startsWith('/profile')) return;
     if (isAdmin && !pathname.startsWith('/admin')) {
       router.replace('/admin/dokter');
     } else if (isPerawat && !pathname.startsWith('/antrean')) {
@@ -470,11 +481,12 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                 }}
                 aria-expanded={userMenuOpen}
               >
-                <img
-                  src="/images/avatar-1.jpg"
-                  alt={`Foto ${session.fullName}`}
-                  className="h-[34px] w-[34px] shrink-0 rounded-full border border-slate-200 object-cover"
-                />
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-teal-200 bg-teal-600 text-[12px] font-bold tracking-wide text-white"
+                >
+                  {getInitials(session.fullName)}
+                </span>
                 <span className="flex max-w-[148px] flex-col items-start text-left">
                   <strong className="text-[12.5px] font-bold leading-[1.2] text-slate-900">
                     {session.fullName}
@@ -505,13 +517,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
             {notifOpen && (() => {
               const inboxItems = notifications.filter((n) => !n.archived && n.category === 'inbox');
               const generalItems = notifications.filter((n) => !n.archived && n.category === 'general');
-              const archivedItems = notifications.filter((n) => n.archived);
-              const visibleItems =
-                notifTab === 'inbox'
-                  ? inboxItems
-                  : notifTab === 'general'
-                    ? generalItems
-                    : archivedItems;
+              const visibleItems = notifTab === 'inbox' ? inboxItems : generalItems;
               const inboxUnread = inboxItems.filter((n) => n.unread).length;
 
               return (
@@ -522,24 +528,14 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                 >
                   <div className="flex items-center justify-between gap-2 px-[18px] pb-2.5 pt-4">
                     <h4 className="m-0 text-base font-bold text-slate-900">Notifikasi</h4>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-medium text-slate-500 enabled:hover:text-slate-900 enabled:hover:underline disabled:cursor-default disabled:opacity-45"
-                        onClick={markAllAsRead}
-                        disabled={unreadCount === 0}
-                      >
-                        Tandai semua dibaca
-                      </button>
-                      <button
-                        type="button"
-                        className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-semibold text-red-600 enabled:hover:text-red-700 enabled:hover:underline disabled:cursor-default disabled:opacity-40"
-                        onClick={clearNotifications}
-                        disabled={notifications.length === 0}
-                      >
-                        Bersihkan
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="cursor-pointer border-none bg-transparent p-0 text-[12px] font-medium text-slate-500 enabled:hover:text-slate-900 enabled:hover:underline disabled:cursor-default disabled:opacity-45"
+                      onClick={markAllAsRead}
+                      disabled={unreadCount === 0}
+                    >
+                      Tandai semua dibaca
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-[18px] border-b border-slate-200 px-[18px]" role="tablist">
@@ -587,19 +583,6 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                         {generalItems.length}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={notifTab === 'archived'}
-                      className={`relative -mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 border-x-0 border-t-0 bg-transparent px-0.5 py-2.5 text-[13px] font-semibold ${
-                        notifTab === 'archived'
-                          ? 'border-b-slate-900 text-slate-900'
-                          : 'border-b-transparent text-slate-500'
-                      }`}
-                      onClick={() => setNotifTab('archived')}
-                    >
-                      <span>Arsip</span>
-                    </button>
                   </div>
 
                   <div className="max-h-[360px] overflow-y-auto">
@@ -622,11 +605,12 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                           }}
                         >
                           <div className="relative h-[38px] w-[38px] shrink-0">
-                            <img
-                              src={item.avatar}
-                              alt={item.actor}
-                              className="h-[38px] w-[38px] rounded-full bg-slate-200 object-cover object-top"
-                            />
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border border-teal-200 bg-teal-600 text-[12px] font-bold tracking-wide text-white"
+                            >
+                              {getInitials(item.actor)}
+                            </span>
                             {item.unread && (
                               <span
                                 className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500"
@@ -653,9 +637,9 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                             {!item.archived && (
                               <button
                                 type="button"
-                                className="cursor-pointer rounded-md border-none bg-transparent px-1 py-0.5 text-[15px] leading-none text-slate-400 opacity-0 transition-opacity hover:bg-slate-200 hover:text-slate-900 group-hover:opacity-100"
-                                title="Arsipkan"
-                                aria-label="Arsipkan notifikasi"
+                                className="cursor-pointer rounded-md border-none bg-transparent px-1 py-0.5 text-[15px] leading-none text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-900"
+                                title="Hapus notifikasi"
+                                aria-label="Hapus notifikasi"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   archiveNotification(item.id);
@@ -693,17 +677,34 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
             {userMenuOpen && (
               <div
-                className="absolute right-0 top-[calc(100%+8px)] z-[60] w-[230px] rounded-[14px] border border-slate-200 bg-white p-3.5 shadow-[0_12px_30px_rgba(15,23,42,0.12)]"
+                className="absolute right-0 top-[calc(100%+8px)] z-[60] w-[220px] rounded-[16px] border border-slate-200 bg-white p-2 shadow-[0_14px_34px_rgba(15,23,42,0.12)]"
                 role="menu"
               >
-                <div className="mb-2 text-xs font-bold text-[#0d5c63]">{roleBadgeText}</div>
-                <p className="text-xs leading-[1.45] text-slate-600">{roleSubtitle}</p>
                 <button
                   type="button"
-                  className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border-[1.5px] border-red-800 bg-[linear-gradient(135deg,#b91c1c_0%,#ef4444_100%)] px-3.5 font-[inherit] text-[13px] font-bold text-white shadow-[0_3px_10px_rgba(185,28,28,0.22)] transition-all hover:-translate-y-px hover:brightness-105"
-                  onClick={handleLogout}
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    router.push('/profile');
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-[12px] border-none bg-slate-100/80 px-3 py-2.5 text-left font-[inherit] text-[13.5px] font-semibold text-slate-900 transition-colors hover:bg-slate-100"
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-slate-800" aria-hidden="true">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                  <span>Profile</span>
+                </button>
+
+                <div className="my-1.5 h-px bg-slate-100" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-[12px] border-none bg-transparent px-3 py-2.5 text-left font-[inherit] text-[13.5px] font-semibold text-red-600 transition-colors hover:bg-red-50"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden="true">
                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                     <polyline points="16 17 21 12 16 7" />
                     <line x1="21" y1="12" x2="9" y2="12" />
