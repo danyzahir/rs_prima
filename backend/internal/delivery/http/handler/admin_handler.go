@@ -277,3 +277,13 @@ func (h *AdminHandler) ToggleSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Success(w, http.StatusOK, "status jadwal diperbarui", map[string]bool{"isActive": active})
 }
+
+func (h *AdminHandler) ReleaseVIPQuota(w http.ResponseWriter, r *http.Request) {
+	uid := r.PathValue("uid")
+	moved, err := h.repo.ReleaseVIPQuota(r.Context(), uid)
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.Success(w, http.StatusOK, "sisa kuota VIP berhasil dialihkan ke UMUM", map[string]int{"released": moved})
+}

@@ -53,6 +53,7 @@ func NewRouter(
 		mux.HandleFunc("POST /api/v1/admin/schedules", adminHandler.CreateSchedule)
 		mux.HandleFunc("PUT /api/v1/admin/schedules/{uid}", adminHandler.UpdateSchedule)
 		mux.HandleFunc("PATCH /api/v1/admin/schedules/{uid}/toggle", adminHandler.ToggleSchedule)
+		mux.HandleFunc("POST /api/v1/admin/schedules/{uid}/release-vip", adminHandler.ReleaseVIPQuota)
 	}
 
 	if queueHandler != nil {

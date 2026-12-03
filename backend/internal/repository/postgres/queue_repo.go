@@ -74,10 +74,22 @@ type CreateBookingInputDTO struct {
 	Complaint       string `json:"complaint"`
 }
 
+type QueueScheduleQuotaDTO struct {
+	ScheduleUID    string `json:"scheduleUid"`
+	DoctorInitials string `json:"doctorInitials"`
+	PolyclinicID   int64  `json:"polyclinicId"`
+	PracticeDate   string `json:"practiceDate"`
+	PatientType    string `json:"patientType"`
+	TotalQuota     int    `json:"totalQuota"`
+	BookedCount    int    `json:"bookedCount"`
+	RemainingQuota int    `json:"remainingQuota"`
+}
+
 type QueueStateDTO struct {
-	Polyclinics []QueuePolyclinicDTO `json:"polyclinics"`
-	Doctors     []QueueDoctorDTO     `json:"doctors"`
-	Bookings    []QueueBookingDTO    `json:"bookings"`
+	Polyclinics []QueuePolyclinicDTO      `json:"polyclinics"`
+	Doctors     []QueueDoctorDTO          `json:"doctors"`
+	Bookings    []QueueBookingDTO         `json:"bookings"`
+	Quotas      []QueueScheduleQuotaDTO   `json:"quotas"`
 }
 
 type QueueRepository struct {
@@ -93,6 +105,7 @@ func (r *QueueRepository) GetState(ctx context.Context) (*QueueStateDTO, error) 
 		Polyclinics: make([]QueuePolyclinicDTO, 0),
 		Doctors:     make([]QueueDoctorDTO, 0),
 		Bookings:    make([]QueueBookingDTO, 0),
+		Quotas:      make([]QueueScheduleQuotaDTO, 0),
 	}
 
 	pRows, err := r.pool.Query(ctx, `SELECT id, code, name, room_number FROM polyclinics WHERE is_deleted = FALSE AND is_active = TRUE ORDER BY id`)
@@ -177,7 +190,30 @@ func (r *QueueRepository) GetState(ctx context.Context) (*QueueStateDTO, error) 
 		}
 		state.Bookings = append(state.Bookings, item)
 	}
-	return state, bRows.Err()
+	if err := bRows.Err(); err != nil {
+		return nil, err
+	}
+
+	const qQuery = `
+		SELECT s.uid, d.initials, s.polyclinic_id, TO_CHAR(s.practice_date, 'YYYY-MM-DD'),
+		       sq.patient_type, sq.total_quota, sq.booked_count, sq.remaining_quota
+		FROM schedule_quotas sq
+		JOIN schedules s ON s.id = sq.schedule_id AND s.is_deleted = FALSE AND s.is_active = TRUE
+		JOIN doctors d ON d.id = s.doctor_id AND d.is_deleted = FALSE
+		WHERE sq.is_deleted = FALSE AND sq.is_active = TRUE`
+	qRows, err := r.pool.Query(ctx, qQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer qRows.Close()
+	for qRows.Next() {
+		var q QueueScheduleQuotaDTO
+		if err := qRows.Scan(&q.ScheduleUID, &q.DoctorInitials, &q.PolyclinicID, &q.PracticeDate, &q.PatientType, &q.TotalQuota, &q.BookedCount, &q.RemainingQuota); err != nil {
+			return nil, err
+		}
+		state.Quotas = append(state.Quotas, q)
+	}
+	return state, qRows.Err()
 }
 
 func (r *QueueRepository) CreateBooking(ctx context.Context, registeredByUID string, input CreateBookingInputDTO) (*QueueBookingDTO, error) {
@@ -223,16 +259,19 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, registeredByUID str
 		return nil, err
 	}
 
-	var doctorID int64
-	var doctorName, doctorInitials string
-	if err := tx.QueryRow(ctx, `SELECT id, full_name, initials FROM doctors WHERE UPPER(initials) = UPPER($1) AND is_deleted = FALSE LIMIT 1`, strings.TrimSpace(input.DoctorInitials)).Scan(&doctorID, &doctorName, &doctorInitials); err != nil {
-		return nil, fmt.Errorf("dokter %q tidak ditemukan", input.DoctorInitials)
-	}
-
 	var poliID int64
 	var poliName, roomNumber string
-	if err := tx.QueryRow(ctx, `SELECT id, name, room_number FROM polyclinics WHERE id = $1 AND is_deleted = FALSE`, input.PolyclinicID).Scan(&poliID, &poliName, &roomNumber); err != nil {
-		return nil, fmt.Errorf("poliklinik tidak ditemukan")
+	if err := tx.QueryRow(ctx, `SELECT id, name, room_number FROM polyclinics WHERE id = $1 AND is_deleted = FALSE AND is_active = TRUE`, input.PolyclinicID).Scan(&poliID, &poliName, &roomNumber); err != nil {
+		return nil, fmt.Errorf("poliklinik tidak aktif atau tidak ditemukan")
+	}
+
+	var doctorID, doctorPoliID int64
+	var doctorName, doctorInitials string
+	if err := tx.QueryRow(ctx, `SELECT id, full_name, initials, COALESCE(polyclinic_id, 0) FROM doctors WHERE UPPER(initials) = UPPER($1) AND is_deleted = FALSE AND is_active = TRUE LIMIT 1`, strings.TrimSpace(input.DoctorInitials)).Scan(&doctorID, &doctorName, &doctorInitials, &doctorPoliID); err != nil {
+		return nil, fmt.Errorf("dokter %q tidak aktif atau tidak ditemukan", input.DoctorInitials)
+	}
+	if doctorPoliID != poliID {
+		return nil, fmt.Errorf("dokter %q tidak bertugas di poliklinik yang dipilih", doctorName)
 	}
 
 	visitDate := normalizeDate(input.VisitDate)
@@ -278,9 +317,35 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, registeredByUID str
 		return nil, err
 	}
 
-	var nextQueueNum int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(queue_number), 0) + 1 FROM queues WHERE schedule_id = $1 AND is_deleted = FALSE`, scheduleID).Scan(&nextQueueNum); err != nil {
+	// Determine VIP block ceiling so VIP takes 1..vipTotal and UMUM starts at vipTotal+1
+	// (if VIP remaining slots were released to UMUM, vipTotal == vipBooked, so UMUM fills the released slots)
+	var vipTotal int
+	_ = tx.QueryRow(ctx, `SELECT COALESCE(total_quota, 0) FROM schedule_quotas WHERE schedule_id = $1 AND patient_type = 'VIP' AND is_deleted = FALSE LIMIT 1`, scheduleID).Scan(&vipTotal)
+
+	usedRows, err := tx.Query(ctx, `
+		SELECT q.queue_number
+		FROM queues q
+		JOIN bookings b ON b.id = q.booking_id
+		WHERE q.schedule_id = $1 AND q.is_deleted = FALSE AND b.is_deleted = FALSE AND b.booking_status <> 'CANCELLED'`, scheduleID)
+	if err != nil {
 		return nil, err
+	}
+	usedNums := make(map[int]bool)
+	for usedRows.Next() {
+		var num int
+		if err := usedRows.Scan(&num); err == nil {
+			usedNums[num] = true
+		}
+	}
+	usedRows.Close()
+
+	startNum := 1
+	if patientType == "UMUM" {
+		startNum = vipTotal + 1
+	}
+	nextQueueNum := startNum
+	for usedNums[nextQueueNum] {
+		nextQueueNum++
 	}
 	queueCode := fmt.Sprintf("%s-%02d", doctorInitials, nextQueueNum)
 	bookingCode := fmt.Sprintf("BK-%s-%04d", time.Now().Format("20060102"), time.Now().UnixNano()%10000)
