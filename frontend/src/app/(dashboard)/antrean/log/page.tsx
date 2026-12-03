@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Pagination, StatCard, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { getOperationalSession, SESSION_CHANGE_EVENT } from '@/features/auth/utils/sessionStorage';
 import {
   buildAnnouncementText,
@@ -19,6 +20,13 @@ export default function LogPanggilanPage() {
   const [lockedRoom, setLockedRoom] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   useEffect(() => {
     const syncRoom = () => {

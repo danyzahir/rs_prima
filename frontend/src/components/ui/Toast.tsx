@@ -108,7 +108,10 @@ function getActorInitials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ToastProvider: React.FC<{ children: React.ReactNode; disableToasts?: boolean }> = ({
+  children,
+  disableToasts = false,
+}) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationEntry[]>(INITIAL_NOTIFICATIONS);
 
@@ -196,7 +199,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }}
     >
       {children}
-      {toasts.length > 0 && (
+      {!disableToasts && toasts.length > 0 && (
         <div
           className="pointer-events-none fixed right-5 top-5 z-[9999] flex max-w-[min(380px,calc(100vw-40px))] flex-col gap-2.5"
           role="region"

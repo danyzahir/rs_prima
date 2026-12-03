@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { getOperationalSession, SESSION_CHANGE_EVENT } from '@/features/auth/utils/sessionStorage';
 import {
   buildAnnouncementText,
@@ -26,6 +27,13 @@ export default function PanelPanggilTtsPage() {
   const [lockedPoliId, setLockedPoliId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   useEffect(() => {
     const syncPoli = () => {

@@ -27,13 +27,15 @@ func (r UserRole) IsValid() bool {
 func (r UserRole) RedirectPath() string {
 	switch r {
 	case RoleAdmin:
-		return "/admin/dokter"
+		return "/admin/dashboard"
 	case RolePerawat:
 		return "/antrean/tts"
 	case RolePetugasLoket:
 		return "/loket/booking"
 	case RoleDokter:
 		return "/antrean/tv"
+	case RoleUser:
+		return "/user"
 	default:
 		return "/"
 	}

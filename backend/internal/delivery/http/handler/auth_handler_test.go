@@ -111,7 +111,7 @@ func TestAuthHTTPFlow(t *testing.T) {
 	if err := json.Unmarshal(meRec.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if !envelope.Success || envelope.Data.RedirectPath != "/admin/dokter" {
+	if !envelope.Success || envelope.Data.RedirectPath != "/admin/dashboard" {
 		t.Fatalf("unexpected /me response: %+v", envelope)
 	}
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { AuthenticatedUser } from '@/features/auth/types/auth.types';
 import { useToast } from '@/components/ui';
+import { emitPageSearch } from '@/lib/usePageSearch';
 import {
   clearOperationalSession,
   getOperationalSession,
@@ -32,6 +33,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Riwayat & Check-In',
     subtitle: 'Verifikasi kedatangan pasien dan pengelolaan jadwal booking',
   },
+  '/loket/scan': {
+    title: 'Scan QR Check-In',
+    subtitle: 'Pemindaian QR tiket booking pasien untuk verifikasi check-in loket',
+  },
   '/antrean/tts': {
     title: 'Panel Panggil TTS',
     subtitle: 'Pemanggilan antrean berbasis poliklinik dengan suara Text-to-Speech',
@@ -47,6 +52,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/admin/dokter': {
     title: 'Master Data Dokter',
     subtitle: 'Kelola profil dokter spesialis, inisial antrean (AD, BS, SA), & status aktif praktik',
+  },
+  '/admin/dashboard': {
+    title: 'Dashboard Admin',
+    subtitle: 'Ringkasan operasional rawat jalan, kuota sesi, dan master data RS Prima',
   },
   '/admin/poliklinik': {
     title: 'Master Data Poliklinik',
@@ -106,6 +115,22 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+const SEARCH_PLACEHOLDERS: Record<string, string> = {
+  '/admin/dashboard': 'Cari dokter atau poliklinik di ringkasan...',
+  '/admin/dokter': 'Cari nama dokter, inisial, atau spesialisasi...',
+  '/admin/poliklinik': 'Cari kode poli, nama poliklinik, atau ruangan...',
+  '/admin/jadwal': 'Cari jadwal dokter, poliklinik, atau sesi...',
+  '/admin/pasien': 'Cari nama pasien, NIK, atau No. RM...',
+  '/admin/akun': 'Cari username, nama lengkap, atau email...',
+  '/loket/booking': 'Cari di halaman booking...',
+  '/loket/checkin': 'Cari nama pasien, NIK, No. RM, atau kode booking...',
+  '/loket/scan': 'Scan atau ketik kode booking / nomor antrean...',
+  '/antrean/tts': 'Cari antrean atau nama pasien...',
+  '/antrean/log': 'Cari log panggilan antrean...',
+  '/antrean/tv': 'Display TV Antrean...',
+  '/profile': 'Profil pengguna...',
+};
+
 export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
   const router = useRouter();
@@ -124,6 +149,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [topSearch, setTopSearch] = useState('');
   const headerRef = useRef<HTMLDivElement>(null);
   const loggingOutRef = useRef(false);
 
@@ -142,6 +168,11 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
   const isPerawat = session.role === 'PERAWAT';
 
   // Strict RBAC route guard (runs only after client sessionStorage hydration):
+  useEffect(() => {
+    setTopSearch('');
+    emitPageSearch('');
+  }, [pathname]);
+
   useEffect(() => {
     if (!mounted || loggingOutRef.current) return;
     if (pathname.startsWith('/profile')) return;
@@ -190,6 +221,18 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
           <line x1="3" y1="10" x2="21" y2="10" />
           <line x1="12" y1="14" x2="12" y2="18" />
           <line x1="10" y1="16" x2="14" y2="16" />
+        </svg>
+      ),
+    },
+    {
+      href: '/loket/scan',
+      label: 'Scan QR Check-In',
+      icon: (
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z" />
         </svg>
       ),
     },
@@ -243,6 +286,18 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
   ];
 
   const adminItems: NavItem[] = [
+    {
+      href: '/admin/dashboard',
+      label: 'Dashboard',
+      icon: (
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1.5" />
+          <rect x="14" y="3" width="7" height="5" rx="1.5" />
+          <rect x="14" y="12" width="7" height="9" rx="1.5" />
+          <rect x="3" y="16" width="7" height="5" rx="1.5" />
+        </svg>
+      ),
+    },
     {
       href: '/admin/dokter',
       label: 'Data Dokter',
@@ -305,12 +360,9 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
     },
   ];
 
-  function renderNavGroup(title: string, items: NavItem[]) {
+  function renderNavGroup(_title: string, items: NavItem[]) {
     return (
-      <div className="mt-3.5">
-        <div className="px-2 pb-2 text-[11px] font-bold tracking-[0.04em] text-slate-400">
-          {title}
-        </div>
+      <div className="mt-2">
         <div className="flex flex-col gap-1">
           {items.map((item) => {
             const active = pathname === item.href;
@@ -432,20 +484,42 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
       </aside>
 
       <main className="min-w-0 [padding:clamp(16px,2vw,24px)]">
-        {/* Uniform Top Header Bar */}
-        <div
-          className="relative mb-[18px] flex flex-wrap items-center justify-between gap-4"
-          ref={headerRef}
-        >
-          <div className="min-w-0">
-            <h1 className="font-bold leading-[1.25] text-slate-900 [font-size:clamp(18px,1.8vw,22px)]">
-              {currentHeader.title}
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500">{currentHeader.subtitle}</p>
-          </div>
+        {/* Uniform Full-Width Top Header Bar */}
+        <div className="relative mb-[18px] w-full" ref={headerRef}>
+          <div className="flex h-[52px] w-full items-center justify-between gap-3 rounded-2xl border-[1.5px] border-slate-200 bg-white px-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-slate-400" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="text"
+                value={topSearch}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTopSearch(val);
+                  emitPageSearch(val);
+                }}
+                placeholder={SEARCH_PLACEHOLDERS[pathname] || 'Cari di halaman ini...'}
+                aria-label="Cari di halaman ini"
+                className="w-full max-w-[420px] border-none bg-transparent text-[13px] font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none"
+              />
+              {topSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopSearch('');
+                    emitPageSearch('');
+                  }}
+                  className="cursor-pointer rounded-md border-none bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  aria-label="Hapus pencarian"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
 
-          <div className="relative ml-auto flex items-center gap-3">
-            <div className="inline-flex h-[46px] items-center gap-1.5 rounded-full border-[1.5px] border-slate-300 bg-white py-1 pl-2 pr-3 shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+            <div className="relative flex items-center gap-1.5">
               <button
                 type="button"
                 className="relative inline-flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded-full border-none bg-transparent text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#0d5c63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"

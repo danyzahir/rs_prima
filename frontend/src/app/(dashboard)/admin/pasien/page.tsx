@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { AlertBanner, Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/AdminFilterToolbar';
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterPatientRecord } from '@/features/admin/types/admin.types';
@@ -33,6 +34,13 @@ export default function AdminPasienPage() {
   const [catFilter, setCatFilter] = useState<'ALL' | 'UMUM' | 'VIP'>('ALL');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'L' | 'P'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   const [detailTarget, setDetailTarget] = useState<MasterPatientRecord | null>(null);
   const [modalOpen, setModalOpen] = useState(false);

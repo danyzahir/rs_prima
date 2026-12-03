@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/AdminFilterToolbar';
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterPolyclinicRecord } from '@/features/admin/types/admin.types';
@@ -17,6 +18,13 @@ export default function AdminPoliklinikPage() {
   const [floorFilter, setFloorFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MasterPolyclinicRecord | null>(null);

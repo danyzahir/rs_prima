@@ -120,6 +120,13 @@ func seedDefaultUsers(ctx context.Context, repo domain.UserRepository, uc domain
 			Role:     domain.RolePerawat,
 			Password: "Password123!",
 		},
+		{
+			Username: "pasien.demo",
+			Email:    "pasien@rsprima.id",
+			FullName: "Budi Pratama",
+			Role:     domain.RoleUser,
+			Password: "Password123!",
+		},
 	}
 
 	for _, acc := range defaults {

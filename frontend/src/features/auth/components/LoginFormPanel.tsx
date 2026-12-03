@@ -7,11 +7,14 @@ import { useLoginForm } from '../hooks/useLoginForm';
 import type { LoginResponse } from '../types/auth.types';
 
 const ALLOWED_REDIRECT_PATHS = new Set([
+  '/user',
   '/loket/booking',
   '/loket/checkin',
+  '/loket/scan',
   '/antrean/tts',
   '/antrean/tv',
   '/antrean/log',
+  '/admin/dashboard',
   '/admin/dokter',
   '/admin/poliklinik',
   '/admin/jadwal',
@@ -38,8 +41,12 @@ export const LoginFormPanel: React.FC = () => {
       router.push(res.redirectPath);
       return;
     }
+    if (res.user.role === 'USER') {
+      router.push('/user');
+      return;
+    }
     if (res.user.role === 'ADMIN') {
-      router.push('/admin/dokter');
+      router.push('/admin/dashboard');
       return;
     }
     router.push(res.user.role === 'PERAWAT' ? '/antrean/tts' : '/loket/booking');

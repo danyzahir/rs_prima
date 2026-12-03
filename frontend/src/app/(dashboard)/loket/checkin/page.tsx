@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
 
@@ -17,6 +18,13 @@ export default function LoketCheckInPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'BOOKED' | 'CONFIRMED'>('ALL');
   const [sessionFilter, setSessionFilter] = useState<'ALL' | 'PAGI' | 'SIANG'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   const [detailTarget, setDetailTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BookingQueueRecord | null>(null);

@@ -89,9 +89,22 @@ export function useLoginForm() {
         const isNurse = savedUser
           ? savedUser.role === 'PERAWAT'
           : /^(perawat|ns\.)/i.test(cleanIdentifier.replace(/^@/, ''));
+        const isPatient = savedUser ? savedUser.role === 'USER' : false;
 
         let fallbackResponse: LoginResponse;
-        if (isAdmin) {
+        if (isPatient) {
+          fallbackResponse = {
+            user: {
+              uid: savedUser?.id || 'demo-user-01',
+              username: savedUser?.username.replace(/^@/, '') || cleanIdentifier.split('@')[0] || 'pasien.demo',
+              email: savedUser?.email || (cleanIdentifier.includes('@') ? cleanIdentifier : `${cleanIdentifier}@rsprima.id`),
+              fullName: savedUser?.fullName || 'Pasien RS Prima',
+              role: 'USER',
+              isActive: true,
+            },
+            redirectPath: '/user',
+          };
+        } else if (isAdmin) {
           fallbackResponse = {
             user: {
               uid: savedUser?.id || 'demo-admin-01',

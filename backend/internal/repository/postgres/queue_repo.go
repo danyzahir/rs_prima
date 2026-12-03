@@ -254,6 +254,8 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, registeredByUID str
 			uuid.NewString(), catID, strings.TrimSpace(input.NIK), strings.TrimSpace(input.PatientName),
 			rm, strings.TrimSpace(input.Address), normalizeGender(input.Gender), normalizeDate(input.BirthDate), strings.TrimSpace(input.Phone),
 		).Scan(&patientID)
+	} else if err == nil {
+		_, _ = tx.Exec(ctx, `UPDATE patients SET category_id = $1, updated_at = NOW() WHERE id = $2`, catID, patientID)
 	}
 	if err != nil {
 		return nil, err

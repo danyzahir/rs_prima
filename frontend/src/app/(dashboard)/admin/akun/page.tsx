@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, Card, Pagination, PasswordField, StatusBadge } from '@/components/ui';
+import { usePageSearchListener } from '@/lib/usePageSearch';
 import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/AdminFilterToolbar';
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterUserAccountRecord } from '@/features/admin/types/admin.types';
@@ -18,6 +19,13 @@ export default function AdminAkunPage() {
   const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  usePageSearchListener(
+    useCallback((q) => {
+      setSearch(q);
+      setCurrentPage(1);
+    }, []),
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
