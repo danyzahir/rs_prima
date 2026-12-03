@@ -24,10 +24,11 @@ func NewUserRepository(pool *pgxpool.Pool) domain.UserRepository {
 func (r *userRepository) FindByIdentifier(ctx context.Context, identifier string) (*domain.User, error) {
 	clean := strings.ToLower(strings.TrimSpace(identifier))
 	const query = `
-		SELECT id, uid, username, email, password, full_name, role, is_active, is_deleted, created_at, updated_at
-		FROM users
-		WHERE is_deleted = FALSE
-		  AND (LOWER(username) = $1 OR LOWER(COALESCE(email, '')) = $1)
+		SELECT u.id, u.uid, u.username, u.email, u.password, u.full_name, u.role, u.polyclinic_id, COALESCE(p.name, ''), u.is_active, u.is_deleted, u.created_at, u.updated_at
+		FROM users u
+		LEFT JOIN polyclinics p ON p.id = u.polyclinic_id AND p.is_deleted = FALSE
+		WHERE u.is_deleted = FALSE
+		  AND (LOWER(u.username) = $1 OR LOWER(COALESCE(u.email, '')) = $1)
 		LIMIT 1`
 
 	var u domain.User
@@ -40,6 +41,8 @@ func (r *userRepository) FindByIdentifier(ctx context.Context, identifier string
 		&u.Password,
 		&u.FullName,
 		&role,
+		&u.PolyclinicID,
+		&u.PolyclinicName,
 		&u.IsActive,
 		&u.IsDeleted,
 		&u.CreatedAt,
@@ -58,9 +61,10 @@ func (r *userRepository) FindByIdentifier(ctx context.Context, identifier string
 
 func (r *userRepository) FindByUID(ctx context.Context, uid string) (*domain.User, error) {
 	const query = `
-		SELECT id, uid, username, email, password, full_name, role, is_active, is_deleted, created_at, updated_at
-		FROM users
-		WHERE uid = $1 AND is_deleted = FALSE
+		SELECT u.id, u.uid, u.username, u.email, u.password, u.full_name, u.role, u.polyclinic_id, COALESCE(p.name, ''), u.is_active, u.is_deleted, u.created_at, u.updated_at
+		FROM users u
+		LEFT JOIN polyclinics p ON p.id = u.polyclinic_id AND p.is_deleted = FALSE
+		WHERE u.uid = $1 AND u.is_deleted = FALSE
 		LIMIT 1`
 
 	var u domain.User
@@ -73,6 +77,8 @@ func (r *userRepository) FindByUID(ctx context.Context, uid string) (*domain.Use
 		&u.Password,
 		&u.FullName,
 		&role,
+		&u.PolyclinicID,
+		&u.PolyclinicName,
 		&u.IsActive,
 		&u.IsDeleted,
 		&u.CreatedAt,

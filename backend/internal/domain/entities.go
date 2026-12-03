@@ -54,17 +54,19 @@ type PatientCategory struct {
 
 // User maps to table `users` (Zona 1).
 type User struct {
-	ID        int64     `json:"id"`
-	UID       string    `json:"uid"`
-	Username  string    `json:"username"`
-	Email     *string   `json:"email"`
-	Password  string    `json:"-"`
-	FullName  string    `json:"full_name"`
-	Role      UserRole  `json:"role"`
-	IsActive  bool      `json:"is_active"`
-	IsDeleted bool      `json:"is_deleted"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             int64     `json:"id"`
+	UID            string    `json:"uid"`
+	Username       string    `json:"username"`
+	Email          *string   `json:"email"`
+	Password       string    `json:"-"`
+	FullName       string    `json:"full_name"`
+	Role           UserRole  `json:"role"`
+	PolyclinicID   *int64    `json:"polyclinic_id,omitempty"`
+	PolyclinicName string    `json:"polyclinic_name,omitempty"`
+	IsActive       bool      `json:"is_active"`
+	IsDeleted      bool      `json:"is_deleted"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Polyclinic maps to table `polyclinics` (Zona 1).

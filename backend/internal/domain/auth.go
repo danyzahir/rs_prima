@@ -16,12 +16,14 @@ var (
 
 // AuthenticatedUser matches the frontend `AuthenticatedUser` TypeScript interface.
 type AuthenticatedUser struct {
-	UID      string   `json:"uid"`
-	Username string   `json:"username"`
-	Email    *string  `json:"email"`
-	FullName string   `json:"fullName"`
-	Role     UserRole `json:"role"`
-	IsActive bool     `json:"isActive"`
+	UID            string   `json:"uid"`
+	Username       string   `json:"username"`
+	Email          *string  `json:"email"`
+	FullName       string   `json:"fullName"`
+	Role           UserRole `json:"role"`
+	IsActive       bool     `json:"isActive"`
+	PolyclinicID   *int64   `json:"polyclinicId,omitempty"`
+	PolyclinicName string   `json:"polyclinicName,omitempty"`
 }
 
 // LoginRequest is the payload accepted by POST /api/v1/auth/login.

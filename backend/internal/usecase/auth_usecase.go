@@ -179,11 +179,13 @@ func (u *authUsecase) GetCurrentUser(ctx context.Context, uid string) (*domain.A
 
 func toAuthenticatedUser(user *domain.User) domain.AuthenticatedUser {
 	return domain.AuthenticatedUser{
-		UID:      user.UID,
-		Username: user.Username,
-		Email:    user.Email,
-		FullName: user.FullName,
-		Role:     user.Role,
-		IsActive: user.IsActive,
+		UID:            user.UID,
+		Username:       user.Username,
+		Email:          user.Email,
+		FullName:       user.FullName,
+		Role:           user.Role,
+		IsActive:       user.IsActive,
+		PolyclinicID:   user.PolyclinicID,
+		PolyclinicName: user.PolyclinicName,
 	}
 }
