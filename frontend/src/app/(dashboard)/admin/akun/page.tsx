@@ -121,6 +121,7 @@ export default function AdminAkunPage() {
         ? form.username.trim()
         : `@${form.username.trim()}`,
       email: form.email.trim() || `${form.username.replace('@', '')}@rsprima.id`,
+      ...(form.password ? { password: form.password } : {}),
       fullName: form.fullName.trim(),
       subtitle: computedSubtitle,
       role: form.role,
@@ -330,11 +331,17 @@ export default function AdminAkunPage() {
                     onChange={(e) => setForm({ ...form, polyclinicId: Number(e.target.value) })}
                     className="dash-input is-highlight"
                   >
-                    {polyclinics.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.roomNumber})
-                      </option>
-                    ))}
+                    {polyclinics.filter((p) => p.isActive).length === 0 ? (
+                      <option value={0}>Tidak ada poliklinik aktif</option>
+                    ) : (
+                      polyclinics
+                        .filter((p) => p.isActive)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.roomNumber})
+                          </option>
+                        ))
+                    )}
                   </select>
                 </div>
               )}

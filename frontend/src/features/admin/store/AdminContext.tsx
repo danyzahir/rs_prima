@@ -23,8 +23,9 @@ interface AdminContextValue {
   togglePolyclinicStatus: (id: number) => void;
   saveSchedule: (record: Omit<MasterScheduleRecord, 'id'> & { id?: string }) => void;
   toggleScheduleStatus: (id: string) => void;
+  releaseVipQuota: (id: string) => void;
   savePatient: (record: Omit<MasterPatientRecord, 'id'> & { id?: string }) => void;
-  saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string }) => void;
+  saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) => void;
   toggleUserStatus: (id: string) => void;
 }
 
@@ -197,6 +198,27 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   }
 
+  function releaseVipQuota(id: string) {
+    void apiRequest<{ released: number }>(`/admin/schedules/${id}/release-vip`, { method: 'POST' })
+      .then((res) => {
+        setSchedules((prev) =>
+          prev.map((s) =>
+            s.id === id
+              ? {
+                  ...s,
+                  vipTotal: s.vipBooked,
+                  umumTotal: s.umumTotal + res.released,
+                }
+              : s,
+          ),
+        );
+        showToast(`${res.released} sisa slot VIP berhasil dialihkan ke kuota UMUM.`);
+      })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Gagal mengalihkan sisa kuota VIP.', { tone: 'warning' });
+      });
+  }
+
   function savePatient(record: Omit<MasterPatientRecord, 'id'> & { id?: string }) {
     const isEdit = Boolean(record.id);
     const req = isEdit
@@ -225,7 +247,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   }
 
-  function saveUser(record: Omit<MasterUserAccountRecord, 'id'> & { id?: string }) {
+  function saveUser(record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) {
     const isEdit = Boolean(record.id);
     const req = isEdit
       ? apiRequest<MasterUserAccountRecord>(`/admin/users/${record.id}`, {
@@ -280,6 +302,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePolyclinicStatus,
       saveSchedule,
       toggleScheduleStatus,
+      releaseVipQuota,
       savePatient,
       saveUser,
       toggleUserStatus,

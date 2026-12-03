@@ -11,7 +11,8 @@ import { toDisplayDate, toInputDate } from '@/features/queue/utils/patientValida
 const PAGE_SIZE = 10;
 
 export default function AdminJadwalPage() {
-  const { schedules, polyclinics, doctors, saveSchedule, toggleScheduleStatus } = useAdminStore();
+  const { schedules, polyclinics, doctors, saveSchedule, toggleScheduleStatus, releaseVipQuota } =
+    useAdminStore();
 
   const [search, setSearch] = useState('');
   const [poliFilter, setPoliFilter] = useState('ALL');
@@ -61,15 +62,20 @@ export default function AdminJadwalPage() {
     [schedules],
   );
 
+  const activeDoctors = useMemo(() => {
+    const activePolis = new Set(polyclinics.filter((p) => p.isActive).map((p) => p.name));
+    return doctors.filter((d) => d.isActive && (!d.polyclinicName || activePolis.has(d.polyclinicName)));
+  }, [doctors, polyclinics]);
+
   function openAdd() {
     setEditing(null);
-    const firstDoc = doctors[0];
+    const firstDoc = activeDoctors[0];
     setForm({
-      doctorInitials: firstDoc?.initials || 'BS',
-      doctorName: firstDoc?.fullName || 'dr. Budi Santoso',
-      specialization: firstDoc?.specialization || 'Penyakit Dalam',
-      polyclinicName: polyclinics[0]?.name.replace('Poliklinik ', '') || 'Penyakit Dalam',
-      roomShort: firstDoc?.roomNumber || 'R.101',
+      doctorInitials: firstDoc?.initials || '',
+      doctorName: firstDoc?.fullName || '',
+      specialization: firstDoc?.specialization || '',
+      polyclinicName: firstDoc?.polyclinicName || polyclinics.find((p) => p.isActive)?.name || '',
+      roomShort: firstDoc?.roomNumber || '',
       practiceDate: '25/11/2026',
       sessionName: 'PAGI',
       timeRange: '08:00–12:00',
@@ -234,6 +240,16 @@ export default function AdminJadwalPage() {
                         <Button type="button" variant="outline" size="sm" onClick={() => openEdit(sch)}>
                           Edit
                         </Button>
+                        {vipRem > 0 && sch.isActive && (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={() => releaseVipQuota(sch.id)}
+                          >
+                            Rilis VIP → UMUM
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant={sch.isActive ? 'danger' : 'outline'}
@@ -297,11 +313,15 @@ export default function AdminJadwalPage() {
                   }}
                   className="dash-input"
                 >
-                  {doctors.map((d) => (
-                    <option key={d.id} value={d.initials}>
-                      {d.initials} • {d.fullName}
-                    </option>
-                  ))}
+                  {activeDoctors.length === 0 ? (
+                    <option value="">Tidak ada dokter &amp; poliklinik aktif</option>
+                  ) : (
+                    activeDoctors.map((d) => (
+                      <option key={d.id} value={d.initials}>
+                        {d.initials} • {d.fullName}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div className="bk-fields-2">

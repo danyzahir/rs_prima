@@ -55,13 +55,15 @@ export default function AdminDokterPage() {
   const activeCount = doctors.filter((d) => d.isActive).length;
   const inactiveCount = doctors.length - activeCount;
 
+  const activePolyclinics = useMemo(() => polyclinics.filter((p) => p.isActive), [polyclinics]);
+
   function openAdd() {
     setEditing(null);
     setForm({
       initials: '',
       fullName: '',
-      polyclinicName: polyclinics[0]?.name || 'Poliklinik Penyakit Dalam',
-      roomNumber: 'R.101',
+      polyclinicName: activePolyclinics[0]?.name || '',
+      roomNumber: activePolyclinics[0]?.roomNumber || 'R.101',
       specialization: '',
       username: '@dr.',
       isActive: true,
@@ -279,11 +281,15 @@ export default function AdminDokterPage() {
                     onChange={(e) => setForm({ ...form, polyclinicName: e.target.value })}
                     className="dash-input"
                   >
-                    {polyclinics.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
+                    {activePolyclinics.length === 0 ? (
+                      <option value="">Tidak ada poliklinik aktif</option>
+                    ) : (
+                      activePolyclinics.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
                 <div className="dash-field">
