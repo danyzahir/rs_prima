@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, Card, StatusBadge } from '@/components/ui';
 import { SESSION_TIME_LABELS } from '@/features/queue/data/seedData';
@@ -18,6 +18,15 @@ import {
   validatePhone,
 } from '@/features/queue/utils/patientValidation';
 
+function generateMedicalRecordNo(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  return `RM-${y}${m}${d}-${rand}`;
+}
+
 export default function LoketBookingPage() {
   const router = useRouter();
   const {
@@ -30,7 +39,7 @@ export default function LoketBookingPage() {
 
   const [patientType, setPatientType] = useState<PatientCategoryType>('UMUM');
   const [nik, setNik] = useState('3273011504920001');
-  const [medicalRecordNo, setMedicalRecordNo] = useState('RM-2024-00124');
+  const [medicalRecordNo, setMedicalRecordNo] = useState('');
   const [patientName, setPatientName] = useState('Andi Saputra');
   const [birthDate, setBirthDate] = useState('15/04/1992');
   const [gender, setGender] = useState<'Laki-laki' | 'Perempuan'>('Laki-laki');
@@ -45,12 +54,12 @@ export default function LoketBookingPage() {
     'Kontrol tekanan darah rutin dan keluhan nyeri lambung sejak 3 hari.',
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [successBooking, setSuccessBooking] = useState<BookingQueueRecord | null>(null);
 
-  const doctorsForPoli = useMemo(() => {
-    const filtered = doctors.filter((d) => d.polyclinicId === polyclinicId);
-    return filtered.length ? filtered : doctors;
-  }, [doctors, polyclinicId]);
+  useEffect(() => {
+    setMedicalRecordNo(generateMedicalRecordNo());
+  }, []);
 
   const selectedPoli = polyclinics.find((p) => p.id === polyclinicId) || polyclinics[0] || {
     id: 0,
@@ -58,18 +67,30 @@ export default function LoketBookingPage() {
     name: 'Belum ada Poliklinik',
     roomNumber: '-',
   };
+
+  useEffect(() => {
+    if (polyclinics.length > 0 && !polyclinics.some((p) => p.id === polyclinicId)) {
+      setPolyclinicId(polyclinics[0].id);
+    }
+  }, [polyclinics, polyclinicId]);
+
+  const doctorsForPoli = useMemo(
+    () => doctors.filter((d) => d.polyclinicId === selectedPoli.id),
+    [doctors, selectedPoli.id],
+  );
   const selectedDoctor =
     doctorsForPoli.find((d) => d.initials === doctorInitials) || doctorsForPoli[0] || {
       id: 0,
-      initials: 'DR',
+      initials: '-',
       fullName: 'Belum ada Dokter',
       specialization: '-',
       polyclinicId: 0,
     };
 
-  const quota = getQuotaStats(patientType);
+  const quota = getQuotaStats(patientType, selectedDoctor.initials);
   const progressPct = quota.total > 0 ? Math.round((quota.booked / quota.total) * 100) : 0;
-  const estQueueCode = getNextQueueCode(selectedDoctor.initials);
+  const estQueueCode =
+    doctorsForPoli.length > 0 ? getNextQueueCode(selectedDoctor.initials, patientType) : '-';
 
   function handlePoliChange(nextId: number) {
     setPolyclinicId(nextId);
@@ -81,6 +102,10 @@ export default function LoketBookingPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (doctorsForPoli.length === 0) {
+      setSavedNotice('Poliklinik yang dipilih belum memiliki dokter praktik.');
+      return;
+    }
     if (quota.remaining <= 0) {
       setSavedNotice(`Kuota ${patientType} untuk sesi ini sudah penuh.`);
       return;
@@ -99,10 +124,16 @@ export default function LoketBookingPage() {
       setSavedNotice(phoneErr);
       return;
     }
+    setSavedNotice(null);
+    setConfirmOpen(true);
+  }
+
+  function handleConfirmSave() {
+    const rmNo = medicalRecordNo.trim() || generateMedicalRecordNo();
     const created = createBooking({
       patientType,
       nik,
-      medicalRecordNo,
+      medicalRecordNo: rmNo,
       patientName,
       birthDate,
       gender,
@@ -114,8 +145,9 @@ export default function LoketBookingPage() {
       doctorInitials: selectedDoctor.initials,
       complaint,
     });
-    setSavedNotice(null);
+    setConfirmOpen(false);
     setSuccessBooking(created);
+    setMedicalRecordNo(generateMedicalRecordNo());
   }
 
   return (
@@ -296,27 +328,33 @@ export default function LoketBookingPage() {
 
           <div className="dash-field bk-doctor-block">
             <label>Pilih Dokter Praktik *</label>
-            <div className="doc-grid">
-              {doctorsForPoli.map((doc) => {
-                const active = doc.initials === selectedDoctor.initials;
-                return (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => setDoctorInitials(doc.initials)}
-                    className={`doc-card ${active ? 'is-selected' : ''}`}
-                  >
-                    <div>
-                      <strong className="doc-name">{doc.fullName}</strong>
-                      <span className="doc-spec">{doc.specialization}</span>
-                    </div>
-                    <StatusBadge tone={active ? 'teal' : 'outline'} size="sm">
-                      {doc.initials}
-                    </StatusBadge>
-                  </button>
-                );
-              })}
-            </div>
+            {doctorsForPoli.length === 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-medium text-amber-800">
+                Belum ada dokter praktik yang tersedia di poliklinik ini.
+              </div>
+            ) : (
+              <div className="doc-grid">
+                {doctorsForPoli.map((doc) => {
+                  const active = doc.initials === selectedDoctor.initials;
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => setDoctorInitials(doc.initials)}
+                      className={`doc-card ${active ? 'is-selected' : ''}`}
+                    >
+                      <div>
+                        <strong className="doc-name">{doc.fullName}</strong>
+                        <span className="doc-spec">{doc.specialization}</span>
+                      </div>
+                      <StatusBadge tone={active ? 'teal' : 'outline'} size="sm">
+                        {doc.initials}
+                      </StatusBadge>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
@@ -390,12 +428,76 @@ export default function LoketBookingPage() {
           </div>
 
           <div className="summary-actions">
-            <Button type="submit" variant="primary" size="md" fullWidth disabled={quota.remaining <= 0}>
-              {quota.remaining > 0 ? 'Simpan & Cetak Nomor Antrean' : `Kuota ${patientType} Penuh`}
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              fullWidth
+              disabled={quota.remaining <= 0 || doctorsForPoli.length === 0}
+            >
+              {doctorsForPoli.length === 0
+                ? 'Dokter Poliklinik Belum Tersedia'
+                : quota.remaining > 0
+                  ? 'Simpan & Cetak Nomor Antrean'
+                  : `Kuota ${patientType} Penuh`}
             </Button>
           </div>
         </Card>
       </aside>
+
+      {/* Modal Konfirmasi Sebelum Simpan */}
+      {confirmOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Simpan Booking"
+        >
+          <Card className="modal-card">
+            <div className="modal-warn-head">
+              <div>
+                <h3>Konfirmasi Simpan &amp; Cetak Antrean</h3>
+                <p>Pastikan data pasien dan jadwal sudah benar sebelum disimpan ke database.</p>
+              </div>
+            </div>
+
+            <div className="modal-detail-rows">
+              <div>
+                <span>Nama / RM</span>
+                <strong>
+                  {patientName} • {medicalRecordNo}
+                </strong>
+              </div>
+              <div>
+                <span>Poliklinik &amp; Dokter</span>
+                <strong>
+                  {selectedPoli.name} • {selectedDoctor.fullName}
+                </strong>
+              </div>
+              <div>
+                <span>Jadwal &amp; Estimasi</span>
+                <strong>
+                  {visitDate} • Sesi {sessionName} ({estQueueCode})
+                </strong>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button type="button" variant="primary" size="sm" onClick={handleConfirmSave}>
+                Ya, Simpan &amp; Cetak
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
 
       {/* Popup Selesai Booking */}
       {successBooking && (

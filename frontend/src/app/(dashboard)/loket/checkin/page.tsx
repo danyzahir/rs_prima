@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { AlertBanner, Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
 
@@ -9,7 +9,7 @@ const CANCEL_REASONS = ['Berhalangan Hadir', 'Ganti Jadwal', 'Salah Pilih Poli']
 const PAGE_SIZE = 10;
 
 export default function LoketCheckInPage() {
-  const { polyclinics, bookings, getQuotaStats, checkInBooking, cancelBooking } = useQueueStore();
+  const { polyclinics, bookings, checkInBooking, cancelBooking } = useQueueStore();
 
   const [search, setSearch] = useState('');
   const [poliFilter, setPoliFilter] = useState<string>('ALL');
@@ -21,7 +21,6 @@ export default function LoketCheckInPage() {
   const [detailTarget, setDetailTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('Berhalangan Hadir');
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -54,19 +53,11 @@ export default function LoketCheckInPage() {
 
   function handleCheckIn(item: BookingQueueRecord) {
     checkInBooking(item.id);
-    setToastMsg(`Check-In berhasil untuk ${item.queueCode} (${item.patientName}). Pasien siap dipanggil di Panel TTS.`);
   }
 
   function handleConfirmCancel() {
     if (!cancelTarget) return;
-    const cancelled = cancelBooking(cancelTarget.id, cancelReason);
-    if (cancelled) {
-      const q = getQuotaStats(cancelled.patientType);
-      const nextRemaining = Math.min(q.total, q.remaining + 1);
-      setToastMsg(
-        `Booking ${cancelled.bookingCode} (${cancelled.patientName}) dibatalkan • Kuota ${cancelled.patientType} dikembalikan (Sisa ${nextRemaining}/${q.total}).`,
-      );
-    }
+    cancelBooking(cancelTarget.id, cancelReason);
     setCancelTarget(null);
   }
 
@@ -106,8 +97,6 @@ export default function LoketCheckInPage() {
           Menampilkan {filtered.length} dari {bookings.length} riwayat booking
         </span>
       </div>
-
-      {toastMsg && <AlertBanner tone="success">{toastMsg}</AlertBanner>}
 
       <div className="checkin-layout">
         {/* Left Radio Filter Panel */}

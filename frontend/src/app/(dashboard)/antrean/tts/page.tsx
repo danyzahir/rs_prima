@@ -384,14 +384,12 @@ export default function PanelPanggilTtsPage() {
                 id="tts-voice"
                 value={voiceName}
                 onChange={(e) => setVoiceName(e.target.value)}
-                className="dash-input"
+                className="dash-input w-full max-w-full truncate"
               >
-                <option value="AUTO_FEMALE">
-                  Suara Wanita RS (Otomatis Chrome / Bahasa Indonesia)
-                </option>
+                <option value="AUTO_FEMALE">Suara Wanita RS (Otomatis)</option>
                 {browserVoices.map((vName) => (
                   <option key={vName} value={vName}>
-                    {vName}
+                    {vName.replace(' - Indonesian (Indonesia)', ' (ID)')}
                   </option>
                 ))}
               </select>
@@ -403,10 +401,10 @@ export default function PanelPanggilTtsPage() {
                 id="tts-format"
                 value={includePatientName ? 'WITH_NAME' : 'CODE_ONLY'}
                 onChange={(e) => setIncludePatientName(e.target.value === 'WITH_NAME')}
-                className="dash-input"
+                className="dash-input w-full max-w-full truncate"
               >
-                <option value="WITH_NAME">Standar Poliklinik (Dengan Nama Pasien)</option>
-                <option value="CODE_ONLY">Ringkas (Nomor Antrean &amp; Poli Saja)</option>
+                <option value="WITH_NAME">Standar (Dengan Nama Pasien)</option>
+                <option value="CODE_ONLY">Ringkas (Kode &amp; Poli Saja)</option>
               </select>
             </div>
 

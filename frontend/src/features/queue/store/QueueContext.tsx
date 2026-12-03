@@ -12,17 +12,29 @@ import type {
   PolyclinicItem,
 } from '../types/queue.types';
 
+interface ScheduleQuotaItem {
+  scheduleUid: string;
+  doctorInitials: string;
+  polyclinicId: number;
+  practiceDate: string;
+  patientType: PatientCategoryType;
+  totalQuota: number;
+  bookedCount: number;
+  remainingQuota: number;
+}
+
 interface QueueContextValue {
   polyclinics: PolyclinicItem[];
   doctors: DoctorItem[];
   bookings: BookingQueueRecord[];
+  quotas: ScheduleQuotaItem[];
   callLogs: CallLogEntry[];
   activeCalledId: string;
   activeCalledByPoli: Record<number, string>;
   pendingCheckInBadgeCount: number;
   readyTtsBadgeCount: number;
-  getQuotaStats: (patientType: PatientCategoryType) => { total: number; booked: number; remaining: number };
-  getNextQueueCode: (doctorInitials: string) => string;
+  getQuotaStats: (patientType: PatientCategoryType, doctorInitials?: string) => { total: number; booked: number; remaining: number };
+  getNextQueueCode: (doctorInitials: string, patientType?: PatientCategoryType) => string;
   createBooking: (input: CreateBookingInput) => BookingQueueRecord;
   checkInBooking: (bookingId: string) => void;
   cancelBooking: (bookingId: string, reason: string) => BookingQueueRecord | null;
@@ -35,6 +47,7 @@ interface QueueStateResponse {
   polyclinics: PolyclinicItem[];
   doctors: DoctorItem[];
   bookings: BookingQueueRecord[];
+  quotas?: ScheduleQuotaItem[];
 }
 
 const QueueContext = createContext<QueueContextValue | null>(null);
@@ -55,6 +68,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [polyclinics, setPolyclinics] = useState<PolyclinicItem[]>([]);
   const [doctors, setDoctors] = useState<DoctorItem[]>([]);
   const [bookings, setBookings] = useState<BookingQueueRecord[]>([]);
+  const [quotas, setQuotas] = useState<ScheduleQuotaItem[]>([]);
   const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
   const [activeCalledId, setActiveCalledId] = useState<string>('');
   const [activeCalledByPoli, setActiveCalledByPoli] = useState<Record<number, string>>({});
@@ -64,6 +78,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const data = await apiRequest<QueueStateResponse>('/queue/state');
       if (Array.isArray(data.polyclinics)) setPolyclinics(data.polyclinics);
       if (Array.isArray(data.doctors)) setDoctors(data.doctors);
+      if (Array.isArray(data.quotas)) setQuotas(data.quotas);
       if (Array.isArray(data.bookings)) {
         setBookings(data.bookings);
         const calledList = data.bookings.filter((b) => b.queueStatus === 'CALLED');
@@ -85,10 +100,25 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void loadState();
   }, [loadState]);
 
-  function getQuotaStats(patientType: PatientCategoryType) {
+  function getQuotaStats(patientType: PatientCategoryType, doctorInitials?: string) {
+    const matched = quotas.find(
+      (q) =>
+        q.patientType === patientType &&
+        (!doctorInitials || q.doctorInitials.toUpperCase() === doctorInitials.toUpperCase()),
+    );
+    if (matched) {
+      return {
+        total: matched.totalQuota,
+        booked: matched.bookedCount,
+        remaining: matched.remainingQuota,
+      };
+    }
     const total = patientType === 'UMUM' ? 25 : 10;
     const booked = bookings.filter(
-      (b) => b.patientType === patientType && b.bookingStatus !== 'CANCELLED',
+      (b) =>
+        b.patientType === patientType &&
+        b.bookingStatus !== 'CANCELLED' &&
+        (!doctorInitials || b.doctorInitials.toUpperCase() === doctorInitials.toUpperCase()),
     ).length;
     return {
       total,
@@ -97,12 +127,21 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }
 
-  function getNextQueueCode(doctorInitials: string): string {
-    const existingNums = bookings
-      .filter((b) => b.doctorInitials === doctorInitials)
-      .map((b) => b.queueNumber);
-    const maxNum = existingNums.length ? Math.max(...existingNums) : 0;
-    return `${doctorInitials}-${String(maxNum + 1).padStart(2, '0')}`;
+  function getNextQueueCode(doctorInitials: string, patientType: PatientCategoryType = 'UMUM'): string {
+    const used = new Set(
+      bookings
+        .filter((b) => b.doctorInitials === doctorInitials && b.bookingStatus !== 'CANCELLED')
+        .map((b) => b.queueNumber),
+    );
+    const vipQuota = quotas.find(
+      (q) => q.patientType === 'VIP' && q.doctorInitials.toUpperCase() === doctorInitials.toUpperCase(),
+    );
+    const vipTotal = vipQuota ? vipQuota.totalQuota : 10;
+    let nextNum = patientType === 'VIP' ? 1 : vipTotal + 1;
+    while (used.has(nextNum)) {
+      nextNum++;
+    }
+    return `${doctorInitials}-${String(nextNum).padStart(2, '0')}`;
   }
 
   function createBooking(input: CreateBookingInput): BookingQueueRecord {
@@ -119,7 +158,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       specialization: '',
       polyclinicId: input.polyclinicId,
     };
-    const queueCode = getNextQueueCode(doc.initials);
+    const queueCode = getNextQueueCode(doc.initials, input.patientType);
     const queueNumber = Number(queueCode.split('-')[1] || 1);
     const tempId = `bk-temp-${Date.now()}`;
     const hm = nowTimeHm();
@@ -309,6 +348,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       polyclinics,
       doctors,
       bookings,
+      quotas,
       callLogs,
       activeCalledId,
       activeCalledByPoli,
