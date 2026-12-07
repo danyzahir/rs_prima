@@ -69,8 +69,8 @@ func TestAuthUsecase_RegisterLoginRefreshAndMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
-	if regRes.RedirectPath != "/loket/booking" {
-		t.Fatalf("expected redirectPath /loket/booking, got %s", regRes.RedirectPath)
+	if regRes.RedirectPath != "/user" {
+		t.Fatalf("expected redirectPath /user, got %s", regRes.RedirectPath)
 	}
 	if regRes.Tokens.AccessToken == "" || regRes.Tokens.RefreshToken == "" {
 		t.Fatal("expected non-empty access and refresh tokens")
@@ -110,8 +110,8 @@ func TestAuthUsecase_RegisterLoginRefreshAndMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCurrentUser failed: %v", err)
 	}
-	if current.Role != domain.RolePetugasLoket {
-		t.Fatalf("expected role PETUGAS_LOKET, got %s", current.Role)
+	if current.Role != domain.RoleUser {
+		t.Fatalf("expected role USER, got %s", current.Role)
 	}
 }
 

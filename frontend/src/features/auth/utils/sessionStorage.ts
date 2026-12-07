@@ -3,35 +3,28 @@ import type { AuthenticatedUser } from '../types/auth.types';
 const SESSION_KEY = 'rs_prima_operational_session';
 export const SESSION_CHANGE_EVENT = 'rs-prima-session-change';
 
-const DEFAULT_LOKET_SESSION: AuthenticatedUser = {
-  uid: 'demo-loket-01',
-  username: 'admin.loket',
-  email: 'admin.loket@rsprima.id',
-  fullName: 'Siti Nurhaliza',
-  role: 'PETUGAS_LOKET',
-  isActive: true,
-};
-
 export function saveOperationalSession(user: AuthenticatedUser): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(user));
+    const session = { ...user };
+    delete session.patientIdentity;
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function getOperationalSession(): AuthenticatedUser {
-  if (typeof window === 'undefined') return DEFAULT_LOKET_SESSION;
+export function getOperationalSession(): AuthenticatedUser | null {
+  if (typeof window === 'undefined') return null;
   try {
     const raw = window.sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return DEFAULT_LOKET_SESSION;
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthenticatedUser;
-    if (!parsed || !parsed.role) return DEFAULT_LOKET_SESSION;
+    if (!parsed || !parsed.role) return null;
     return parsed;
   } catch {
-    return DEFAULT_LOKET_SESSION;
+    return null;
   }
 }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Role enum synced 1:1 with schema.dbml `users.role`. */
 export const UserRoleSchema = z.enum(['ADMIN', 'PETUGAS_LOKET', 'PERAWAT', 'DOKTER', 'USER']);
 export type UserRole = z.infer<typeof UserRoleSchema>;
+export type CounterNumber = 'Loket 1' | 'Loket 2';
 
 export const LoginSchema = z.object({
   identifier: z
@@ -18,6 +19,14 @@ export const LoginSchema = z.object({
 
 export type LoginInput = z.infer<typeof LoginSchema>;
 
+export interface PatientIdentity {
+  nik: string;
+  birthDate: string;
+  gender: '' | 'L' | 'P';
+  phone: string;
+  address: string;
+}
+
 export interface AuthenticatedUser {
   uid: string;
   username: string;
@@ -27,6 +36,8 @@ export interface AuthenticatedUser {
   isActive: boolean;
   polyclinicId?: number;
   polyclinicName?: string;
+  counterNumber?: CounterNumber;
+  patientIdentity?: PatientIdentity;
 }
 
 export interface LoginResponse {

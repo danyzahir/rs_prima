@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,16 +11,19 @@ import (
 	"rs-prima-backend/internal/delivery/http/middleware"
 	"rs-prima-backend/internal/domain"
 	"rs-prima-backend/internal/pkg/response"
+	"rs-prima-backend/internal/pkg/security"
 )
 
 const maxAuthBodyBytes = 16 * 1024 // 16 KB
 
 // AuthHandler handles HTTP authentication endpoints.
 type AuthHandler struct {
-	usecase      domain.AuthUsecase
-	accessTTL    time.Duration
-	refreshTTL   time.Duration
-	cookieSecure bool
+	usecase       domain.AuthUsecase
+	accessTTL     time.Duration
+	refreshTTL    time.Duration
+	cookieSecure  bool
+	verifyCaptcha func(context.Context, string, string) error
+	registerLimit authLimiter
 }
 
 // NewAuthHandler creates a new AuthHandler.
@@ -28,12 +32,14 @@ func NewAuthHandler(
 	accessTTL time.Duration,
 	refreshTTL time.Duration,
 	cookieSecure bool,
+	verifyCaptcha func(context.Context, string, string) error,
 ) *AuthHandler {
 	return &AuthHandler{
-		usecase:      usecase,
-		accessTTL:    accessTTL,
-		refreshTTL:   refreshTTL,
-		cookieSecure: cookieSecure,
+		usecase:       usecase,
+		accessTTL:     accessTTL,
+		refreshTTL:    refreshTTL,
+		cookieSecure:  cookieSecure,
+		verifyCaptcha: verifyCaptcha,
 	}
 }
 
@@ -77,13 +83,22 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 // Register handles POST /api/v1/auth/register.
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
+	peerIP, key := authClient(r.RemoteAddr)
+	if !allowAuthAttempt(w, &h.registerLimit, key) {
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
-	var req domain.RegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var payload struct {
+		domain.RegisterRequest
+		CaptchaToken string `json:"captchaToken"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		response.Error(w, http.StatusBadRequest, "format JSON tidak valid")
 		return
 	}
 
+	req := payload.RegisterRequest
 	if len(strings.TrimSpace(req.Username)) < 3 || len(req.Username) > 50 {
 		response.Error(w, http.StatusBadRequest, "username harus antara 3-50 karakter")
 		return
@@ -94,6 +109,24 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Password) < 8 || len(req.Password) > 128 {
 		response.Error(w, http.StatusBadRequest, "kata sandi minimal 8 karakter dan maksimal 128 karakter")
+		return
+	}
+
+	token := strings.TrimSpace(payload.CaptchaToken)
+	if token == "" || len(token) > 2048 {
+		response.Error(w, http.StatusBadRequest, "selesaikan verifikasi CAPTCHA sebelum mendaftar")
+		return
+	}
+	if h.verifyCaptcha == nil {
+		response.Error(w, http.StatusServiceUnavailable, "layanan verifikasi CAPTCHA sedang tidak tersedia")
+		return
+	}
+	if err := h.verifyCaptcha(r.Context(), token, peerIP); err != nil {
+		if errors.Is(err, security.ErrCaptchaInvalid) {
+			response.Error(w, http.StatusBadRequest, "verifikasi CAPTCHA tidak valid atau sudah kedaluwarsa")
+		} else {
+			response.Error(w, http.StatusServiceUnavailable, "layanan verifikasi CAPTCHA sedang tidak tersedia")
+		}
 		return
 	}
 
@@ -154,16 +187,14 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // Me handles GET /api/v1/auth/me.
+func (h *AuthHandler) RequireAuth(tokens domain.TokenService) func(http.Handler) http.Handler {
+	return middleware.RequireAuth(tokens, h.usecase.GetCurrentUser)
+}
+
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
-	claims, ok := middleware.ClaimsFromContext(r.Context())
+	user, ok := middleware.UserFromContext(r.Context())
 	if !ok {
 		response.Error(w, http.StatusUnauthorized, "autentikasi diperlukan")
-		return
-	}
-
-	user, err := h.usecase.GetCurrentUser(r.Context(), claims.UserUID)
-	if err != nil {
-		h.writeAuthError(w, err)
 		return
 	}
 
@@ -225,7 +256,7 @@ func (h *AuthHandler) writeAuthError(w http.ResponseWriter, err error) {
 		response.Error(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrAccountExists):
 		response.Error(w, http.StatusConflict, err.Error())
-	case errors.Is(err, domain.ErrInvalidRole):
+	case errors.Is(err, domain.ErrInvalidRole), errors.Is(err, domain.ErrInvalidPatientIdentity):
 		response.Error(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, domain.ErrUserNotFound):
 		response.Error(w, http.StatusNotFound, err.Error())

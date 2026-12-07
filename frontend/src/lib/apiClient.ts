@@ -1,10 +1,12 @@
 import { clientEnv } from './env';
 
+let refreshInFlight: Promise<boolean> | undefined;
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const res = await fetch(`${clientEnv.apiBaseUrl}${path}`, {
+  const send = () => fetch(`${clientEnv.apiBaseUrl}${path}`, {
     ...options,
     credentials: 'include',
     headers: {
@@ -13,6 +15,17 @@ export async function apiRequest<T>(
       ...(options.headers || {}),
     },
   });
+
+  let res = await send();
+  if (res.status === 401 && (path === '/auth/me' || !path.startsWith('/auth/'))) {
+    refreshInFlight ??= fetch(`${clientEnv.apiBaseUrl}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    }).then((response) => response.ok).finally(() => {
+      refreshInFlight = undefined;
+    });
+    if (await refreshInFlight) res = await send();
+  }
 
   const json = await res.json().catch(() => null);
   if (!res.ok) {

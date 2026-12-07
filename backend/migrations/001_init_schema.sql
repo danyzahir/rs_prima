@@ -153,6 +153,21 @@ CREATE TABLE IF NOT EXISTS queues (
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booked_by_patient_user_id BIGINT REFERENCES users(id);
+ALTER TABLE bookings ALTER COLUMN patient_id DROP NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_bookings_patient_owner ON bookings (booked_by_patient_user_id) WHERE is_deleted = FALSE;
+
+CREATE TABLE IF NOT EXISTS queue_call_logs (
+    id              BIGSERIAL PRIMARY KEY,
+    queue_id        BIGINT      NOT NULL REFERENCES queues(id),
+    call_number     INT         NOT NULL CHECK (call_number > 0),
+    officer_user_id BIGINT      NOT NULL REFERENCES users(id),
+    officer_name    VARCHAR(150) NOT NULL,
+    called_at       TIMESTAMPTZ NOT NULL,
+    UNIQUE (queue_id, call_number)
+);
+CREATE INDEX IF NOT EXISTS idx_queue_call_logs_time ON queue_call_logs (called_at DESC, id DESC);
+
 -- Indexes untuk query operasional & soft-delete filtering
 CREATE INDEX IF NOT EXISTS idx_users_active_lookup ON users (username, is_deleted, is_active);
 CREATE INDEX IF NOT EXISTS idx_patients_nik_rm ON patients (nik, medical_record_no) WHERE is_deleted = FALSE;
@@ -164,10 +179,54 @@ CREATE INDEX IF NOT EXISTS idx_queues_schedule_status ON queues (schedule_id, qu
 ALTER TABLE polyclinics ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE polyclinics ADD COLUMN IF NOT EXISTS floor VARCHAR(50) NOT NULL DEFAULT 'Lantai 1';
 ALTER TABLE polyclinics ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS polyclinic_id BIGINT REFERENCES polyclinics(id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS counter_number VARCHAR(20)
+    CHECK (counter_number IS NULL OR (counter_number IN ('Loket 1', 'Loket 2') AND role = 'PETUGAS_LOKET'));
+WITH ranked AS (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY counter_number ORDER BY id) AS position
+    FROM users WHERE role = 'PETUGAS_LOKET' AND is_active AND NOT is_deleted AND counter_number IS NOT NULL
+)
+UPDATE users u SET counter_number = NULL FROM ranked WHERE u.id = ranked.id AND ranked.position > 1;
+WITH free_counters AS (
+    SELECT desk.counter_number, ROW_NUMBER() OVER (ORDER BY desk.counter_number) AS position
+    FROM (VALUES ('Loket 1'), ('Loket 2')) AS desk(counter_number)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM users u WHERE u.counter_number = desk.counter_number
+          AND u.role = 'PETUGAS_LOKET' AND u.is_active AND NOT u.is_deleted
+    )
+), unassigned AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS position
+    FROM users WHERE role = 'PETUGAS_LOKET' AND is_active AND NOT is_deleted AND counter_number IS NULL
+)
+UPDATE users u SET counter_number = desk.counter_number
+FROM unassigned JOIN free_counters desk USING (position) WHERE u.id = unassigned.id;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_active_counter ON users (counter_number)
+    WHERE role = 'PETUGAS_LOKET' AND is_active AND NOT is_deleted AND counter_number IS NOT NULL;
+UPDATE queues q
+SET counter_number = COALESCE((
+    SELECT MIN(u.counter_number) FROM users u WHERE u.role = 'PETUGAS_LOKET' AND u.is_active AND NOT u.is_deleted
+), 'Loket 1')
+FROM bookings b
+WHERE q.booking_id = b.id AND q.queue_status = 'WAITING' AND b.booking_status = 'BOOKED'
+  AND NOT q.is_deleted AND NOT b.is_deleted AND q.counter_number IS NULL;
 ALTER TABLE doctors ADD COLUMN IF NOT EXISTS polyclinic_id BIGINT REFERENCES polyclinics(id);
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
 ALTER TABLE queues ADD COLUMN IF NOT EXISTS call_count INT NOT NULL DEFAULT 0;
 ALTER TABLE queues ADD COLUMN IF NOT EXISTS called_by_officer VARCHAR(150);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_nik VARCHAR(16) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_birth_date DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_gender VARCHAR(1) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_phone VARCHAR(13) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_address VARCHAR(500) NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    user_id     BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    email       VARCHAR(150) NOT NULL,
+    token_hash  BYTEA NOT NULL UNIQUE,
+    created_at  TIMESTAMPTZ NOT NULL,
+    expires_at  TIMESTAMPTZ NOT NULL
+);
 
 -- Seed kategori pasien wajib (UMUM & VIP)
 INSERT INTO patient_categories (uid, code, name, is_vip, description)

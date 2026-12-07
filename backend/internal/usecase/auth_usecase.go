@@ -64,13 +64,12 @@ func (u *authUsecase) Login(ctx context.Context, req domain.LoginRequest) (*doma
 func (u *authUsecase) Register(ctx context.Context, req domain.RegisterRequest) (*domain.AuthResult, error) {
 	username := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(req.Username, "@")))
 	fullName := strings.TrimSpace(req.FullName)
-	role := req.Role
-	if role == "" {
-		role = domain.RoleUser
+	nik, birthDate := strings.TrimSpace(req.NIK), strings.TrimSpace(req.BirthDate)
+	if (nik != "" || birthDate != "") && !domain.ValidPatientBirthIdentity(nik, birthDate) {
+		return nil, domain.ErrInvalidPatientIdentity
 	}
-	if !role.IsValid() {
-		return nil, domain.ErrInvalidRole
-	}
+	// Public self-registration is strictly for patient accounts; staff are created by admin.
+	role := domain.RoleUser
 
 	var emailPtr *string
 	if req.Email != nil {
@@ -104,16 +103,17 @@ func (u *authUsecase) Register(ctx context.Context, req domain.RegisterRequest) 
 
 	now := time.Now().UTC()
 	user := &domain.User{
-		UID:       uuid.NewString(),
-		Username:  username,
-		Email:     emailPtr,
-		Password:  hashed,
-		FullName:  fullName,
-		Role:      role,
-		IsActive:  true,
-		IsDeleted: false,
-		CreatedAt: now,
-		UpdatedAt: now,
+		UID:             uuid.NewString(),
+		Username:        username,
+		Email:           emailPtr,
+		Password:        hashed,
+		FullName:        fullName,
+		PatientIdentity: domain.PatientIdentity{NIK: nik, BirthDate: birthDate},
+		Role:            role,
+		IsActive:        true,
+		IsDeleted:       false,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	if err := u.userRepo.Create(ctx, user); err != nil {
@@ -142,7 +142,7 @@ func (u *authUsecase) Refresh(ctx context.Context, refreshToken string) (*domain
 	if err != nil {
 		return nil, err
 	}
-	if user == nil || user.IsDeleted {
+	if user == nil || user.IsDeleted || user.AuthVersion != claims.AuthVersion {
 		return nil, domain.ErrInvalidToken
 	}
 	if !user.IsActive {
@@ -174,6 +174,10 @@ func (u *authUsecase) GetCurrentUser(ctx context.Context, uid string) (*domain.A
 	}
 
 	authUser := toAuthenticatedUser(user)
+	if user.Role == domain.RoleUser {
+		identity := user.PatientIdentity
+		authUser.PatientIdentity = &identity
+	}
 	return &authUser, nil
 }
 
@@ -187,5 +191,7 @@ func toAuthenticatedUser(user *domain.User) domain.AuthenticatedUser {
 		IsActive:       user.IsActive,
 		PolyclinicID:   user.PolyclinicID,
 		PolyclinicName: user.PolyclinicName,
+		CounterNumber:  user.CounterNumber,
+		AuthVersion:    user.AuthVersion,
 	}
 }

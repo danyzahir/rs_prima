@@ -11,13 +11,13 @@ import (
 
 type contextKey string
 
-const authClaimsKey contextKey = "auth_claims"
+const authUserKey contextKey = "auth_user"
 
 const AccessCookieName = "rs_prima_access_token"
 const RefreshCookieName = "rs_prima_refresh_token"
 
 // RequireAuth verifies the JWT access token from HttpOnly cookie or Authorization Bearer header.
-func RequireAuth(tokens domain.TokenService) func(http.Handler) http.Handler {
+func RequireAuth(tokens domain.TokenService, lookup func(context.Context, string) (*domain.AuthenticatedUser, error)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenStr := extractAccessToken(r)
@@ -32,7 +32,26 @@ func RequireAuth(tokens domain.TokenService) func(http.Handler) http.Handler {
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), authClaimsKey, claims)
+			user, err := lookup(r.Context(), claims.UserUID)
+			if err != nil {
+				switch err {
+				case domain.ErrAccountInactive:
+					response.Error(w, http.StatusForbidden, "akun pengguna tidak aktif")
+				case domain.ErrUserNotFound:
+					response.Error(w, http.StatusUnauthorized, "sesi pengguna tidak valid")
+				default:
+					response.Error(w, http.StatusInternalServerError, "gagal memeriksa sesi")
+				}
+				return
+			}
+
+			if user.AuthVersion != claims.AuthVersion {
+				response.Error(w, http.StatusUnauthorized, "sesi pengguna tidak berlaku")
+				return
+			}
+
+			w.Header().Set("Cache-Control", "no-store")
+			ctx := context.WithValue(r.Context(), authUserKey, user)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -47,13 +66,13 @@ func RequireRoles(roles ...domain.UserRole) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			claims, ok := ClaimsFromContext(r.Context())
+			user, ok := UserFromContext(r.Context())
 			if !ok {
 				response.Error(w, http.StatusUnauthorized, "autentikasi diperlukan")
 				return
 			}
 
-			if _, permitted := allowed[claims.Role]; !permitted {
+			if _, permitted := allowed[user.Role]; !permitted {
 				response.Error(w, http.StatusForbidden, "anda tidak memiliki izin mengakses sumber daya ini")
 				return
 			}
@@ -63,10 +82,10 @@ func RequireRoles(roles ...domain.UserRole) func(http.Handler) http.Handler {
 	}
 }
 
-// ClaimsFromContext retrieves verified JWT claims injected by RequireAuth.
-func ClaimsFromContext(ctx context.Context) (*domain.TokenClaims, bool) {
-	claims, ok := ctx.Value(authClaimsKey).(*domain.TokenClaims)
-	return claims, ok && claims != nil
+// UserFromContext returns the active user loaded for the request.
+func UserFromContext(ctx context.Context) (*domain.AuthenticatedUser, bool) {
+	user, ok := ctx.Value(authUserKey).(*domain.AuthenticatedUser)
+	return user, ok && user != nil
 }
 
 func extractAccessToken(r *http.Request) string {

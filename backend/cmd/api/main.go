@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	deliveryhttp "rs-prima-backend/internal/delivery/http"
 	"rs-prima-backend/internal/delivery/http/handler"
 	"rs-prima-backend/internal/domain"
+	"rs-prima-backend/internal/pkg/mailer"
 	"rs-prima-backend/internal/pkg/security"
 	"rs-prima-backend/internal/repository/postgres"
 	"rs-prima-backend/internal/usecase"
@@ -43,6 +46,15 @@ func main() {
 		log.Fatalf("gagal menjalankan migrasi skema: %v", err)
 	}
 
+	smtpSender, err := mailer.NewSMTP(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPFrom, cfg.SMTPUsername, cfg.SMTPPassword, cfg.AppEnv == "development")
+	if err != nil {
+		log.Fatalf("konfigurasi pengiriman email tidak valid: %v", err)
+	}
+	var sendResetEmail func(context.Context, string, string) error
+	if smtpSender != nil {
+		sendResetEmail = smtpSender.SendPasswordReset
+	}
+
 	userRepo := postgres.NewUserRepository(pool)
 	hasher := security.NewBcryptHasher()
 	tokenService := security.NewJWTService(
@@ -53,16 +65,21 @@ func main() {
 	)
 
 	authUsecase := usecase.NewAuthUsecase(userRepo, hasher, tokenService)
-	seedDefaultUsers(ctx, userRepo, authUsecase)
+	passwordReset := usecase.NewPasswordReset(userRepo, hasher, sendResetEmail, cfg.FrontendOrigin)
+	go passwordReset.Run(ctx, func() { log.Print("gagal memproses email pemulihan akun") })
 	adminRepo := postgres.NewAdminRepository(pool, hasher)
+	if err := bootstrapAdmin(ctx, userRepo, adminRepo); err != nil {
+		log.Fatalf("gagal menyiapkan admin: %v", err)
+	}
 	queueRepo := postgres.NewQueueRepository(pool)
 
 	healthHandler := handler.NewHealthHandler()
-	authHandler := handler.NewAuthHandler(authUsecase, cfg.JWTAccessTTL, cfg.JWTRefreshTTL, cfg.CookieSecure)
+	captcha := security.NewTurnstileVerifier(cfg.TurnstileSecret, cfg.TurnstileHostname, cfg.TurnstileTesting)
+	authHandler := handler.NewAuthHandler(authUsecase, cfg.JWTAccessTTL, cfg.JWTRefreshTTL, cfg.CookieSecure, captcha.Verify)
 	adminHandler := handler.NewAdminHandler(adminRepo)
 	queueHandler := handler.NewQueueHandler(queueRepo)
 
-	router := deliveryhttp.NewRouter(cfg.FrontendOrigin, tokenService, healthHandler, authHandler, adminHandler, queueHandler)
+	router := deliveryhttp.NewRouter(cfg.FrontendOrigin, tokenService, healthHandler, authHandler, adminHandler, queueHandler, handler.NewPasswordResetHandler(passwordReset))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
@@ -91,58 +108,40 @@ func main() {
 	}
 }
 
-func seedDefaultUsers(ctx context.Context, repo domain.UserRepository, uc domain.AuthUsecase) {
-	defaults := []struct {
-		Username string
-		Email    string
-		FullName string
-		Role     domain.UserRole
-		Password string
-	}{
-		{
-			Username: "admin.utama",
-			Email:    "admin@rsprima.id",
-			FullName: "Admin Utama RS",
-			Role:     domain.RoleAdmin,
-			Password: "Password123!",
-		},
-		{
-			Username: "admin.loket",
-			Email:    "admin.loket@rsprima.id",
-			FullName: "Siti Nurhaliza",
-			Role:     domain.RolePetugasLoket,
-			Password: "Password123!",
-		},
-		{
-			Username: "perawat.poli",
-			Email:    "perawat.poli@rsprima.id",
-			FullName: "Ns. Rina Kartika, S.Kep",
-			Role:     domain.RolePerawat,
-			Password: "Password123!",
-		},
-		{
-			Username: "pasien.demo",
-			Email:    "pasien@rsprima.id",
-			FullName: "Budi Pratama",
-			Role:     domain.RoleUser,
-			Password: "Password123!",
-		},
+func bootstrapAdmin(ctx context.Context, users domain.UserRepository, admin *postgres.AdminRepository) error {
+	password := os.Getenv("BOOTSTRAP_ADMIN_PASSWORD")
+	if password == "" {
+		return nil
 	}
 
-	for _, acc := range defaults {
-		existing, err := repo.FindByIdentifier(ctx, acc.Username)
-		if err != nil || existing != nil {
-			continue
-		}
-		email := acc.Email
-		if _, err := uc.Register(ctx, domain.RegisterRequest{
-			Username: acc.Username,
-			Email:    &email,
-			Password: acc.Password,
-			FullName: acc.FullName,
-			Role:     acc.Role,
-		}); err != nil {
-			log.Printf("gagal seed akun %s: %v", acc.Username, err)
-		}
+	username := strings.ToLower(strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_USERNAME")))
+	if username == "" {
+		username = "admin.utama"
 	}
+	if len(username) < 3 || len(username) > 50 || strings.ContainsAny(username, "@ \t\r\n") {
+		return fmt.Errorf("BOOTSTRAP_ADMIN_USERNAME tidak valid")
+	}
+
+	existing, err := users.FindByIdentifier(ctx, username)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		if existing.Role == domain.RoleAdmin && existing.IsActive {
+			return nil
+		}
+		return fmt.Errorf("username sudah dipakai; tentukan BOOTSTRAP_ADMIN_USERNAME lain")
+	}
+
+	if len(password) < 12 || len(password) > 72 {
+		return fmt.Errorf("BOOTSTRAP_ADMIN_PASSWORD harus antara 12 dan 72 byte")
+	}
+	_, err = admin.CreateUser(ctx, postgres.AdminUserDTO{
+		Username: username,
+		FullName: "Admin Utama RS",
+		Role:     domain.RoleAdmin,
+		Password: password,
+		IsActive: true,
+	})
+	return err
 }

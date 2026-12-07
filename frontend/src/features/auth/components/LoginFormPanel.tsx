@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, InputField, PasswordField } from '@/components/ui';
 import { useLoginForm } from '../hooks/useLoginForm';
@@ -80,7 +81,7 @@ export const LoginFormPanel: React.FC = () => {
                 setIdentifier(e.target.value);
                 clearFieldError('identifier');
               }}
-              placeholder="admin.loket@rsprima.id"
+              placeholder="Masukkan email atau username"
               error={fieldErrors.identifier}
             />
 
@@ -94,17 +95,14 @@ export const LoginFormPanel: React.FC = () => {
                 setPassword(e.target.value);
                 clearFieldError('password');
               }}
-              placeholder="••••••••••••"
+              placeholder="Masukkan kata sandi"
               error={fieldErrors.password}
               hint="Gunakan min. 8 karakter dengan huruf besar, angka, dan simbol."
             />
+            <Link href="/forgot-password" className="self-end text-sm font-semibold text-[#0d9488] hover:underline">
+              Lupa kata sandi?
+            </Link>
           </div>
-
-          <p className="mt-4 text-center text-[11.5px] leading-[1.5] text-slate-500">
-            Dengan masuk ke akun ini, Anda menyetujui ketentuan layanan
-            <br className="hidden min-[640px]:inline" /> RS Prima serta kebijakan perlindungan data
-            pasien.
-          </p>
 
           <Button
             type="submit"
@@ -116,6 +114,16 @@ export const LoginFormPanel: React.FC = () => {
           >
             Masuk
           </Button>
+
+          <p className="mt-4 text-center text-[13px] text-slate-500">
+            Belum punya akun?{' '}
+            <Link
+              href="/register"
+              className="font-bold text-[#0d9488] hover:text-[#065f46] hover:underline"
+            >
+              Daftar sekarang
+            </Link>
+          </p>
         </form>
       </div>
     </main>

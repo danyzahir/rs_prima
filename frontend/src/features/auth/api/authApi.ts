@@ -50,3 +50,54 @@ export async function loginRequest(payload: LoginInput): Promise<LoginResponse> 
 
   return (json?.data ?? json) as LoginResponse;
 }
+
+export interface RegisterInput {
+  username: string;
+  email: string;
+  password: string;
+  fullName: string;
+  nik: string;
+  birthDate: string;
+  captchaToken: string;
+}
+
+export async function registerRequest(payload: RegisterInput): Promise<LoginResponse> {
+  const endpoint = `${clientEnv.apiBaseUrl}/auth/register`;
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        username: payload.username.trim(),
+        email: payload.email.trim(),
+        password: payload.password,
+        fullName: payload.fullName.trim(),
+        nik: payload.nik.trim(),
+        birthDate: payload.birthDate,
+        captchaToken: payload.captchaToken,
+      }),
+    });
+  } catch {
+    throw new ApiError(
+      `Belum dapat terhubung ke backend Golang (${clientEnv.apiBaseUrl}). Jalankan server backend Go untuk mendaftar akun.`,
+      0,
+    );
+  }
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const serverMessage =
+      (json && typeof json.message === 'string' && json.message) ||
+      (json && typeof json.error === 'string' && json.error) ||
+      'Gagal mendaftarkan akun.';
+    throw new ApiError(serverMessage, res.status);
+  }
+
+  return (json?.data ?? json) as LoginResponse;
+}

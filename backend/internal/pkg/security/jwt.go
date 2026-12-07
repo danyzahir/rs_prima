@@ -16,9 +16,10 @@ const (
 )
 
 type customClaims struct {
-	Username  string          `json:"username"`
-	Role      domain.UserRole `json:"role"`
-	TokenType string          `json:"token_type"`
+	Username    string          `json:"username"`
+	Role        domain.UserRole `json:"role"`
+	TokenType   string          `json:"token_type"`
+	AuthVersion int64           `json:"auth_version,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -73,9 +74,10 @@ func (s *JWTService) VerifyRefreshToken(tokenStr string) (*domain.TokenClaims, e
 func (s *JWTService) signToken(user *domain.User, tokenType string, ttl time.Duration, secret []byte) (string, error) {
 	now := time.Now().UTC()
 	claims := customClaims{
-		Username:  user.Username,
-		Role:      user.Role,
-		TokenType: tokenType,
+		Username:    user.Username,
+		Role:        user.Role,
+		TokenType:   tokenType,
+		AuthVersion: user.AuthVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        uuid.NewString(),
 			Issuer:    s.issuer,
@@ -106,9 +108,10 @@ func (s *JWTService) verifyToken(tokenStr, expectedType string, secret []byte) (
 	}
 
 	return &domain.TokenClaims{
-		UserUID:   claims.Subject,
-		Username:  claims.Username,
-		Role:      claims.Role,
-		TokenType: claims.TokenType,
+		UserUID:     claims.Subject,
+		Username:    claims.Username,
+		Role:        claims.Role,
+		TokenType:   claims.TokenType,
+		AuthVersion: claims.AuthVersion,
 	}, nil
 }
