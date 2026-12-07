@@ -67,31 +67,37 @@ const POLYCLINICS = [
     name: 'Poli Penyakit Dalam',
     doctor: 'dr. Budi Santoso, Sp.PD',
     schedule: 'Senin – Sabtu • 08:00 - 14:00',
+    image: '/images/landing/doc-budi.jpg',
   },
   {
     name: 'Poli Kesehatan Anak',
     doctor: 'dr. Siti Aminah, Sp.A',
     schedule: 'Senin – Sabtu • 08:00 - 16:00',
+    image: '/images/landing/doc-siti.jpg',
   },
   {
     name: 'Poli Kebidanan & Kandungan',
     doctor: 'dr. Hendra Wijaya, Sp.OG',
     schedule: 'Senin – Jumat • 09:00 - 15:00',
+    image: '/images/landing/doc-aditya.jpg',
   },
   {
     name: 'Poli Jantung & Pembuluh',
     doctor: 'dr. Aditya Pratama, Sp.JP',
     schedule: 'Senin – Jumat • 09:00 - 14:00',
+    image: '/images/landing/doc-aditya.jpg',
   },
   {
     name: 'Poli Gigi & Mulut',
     doctor: 'drg. Rina Kusuma',
     schedule: 'Senin – Sabtu • 08:00 - 17:00',
+    image: '/images/landing/poli-icon.png',
   },
   {
     name: 'Poli Kesehatan Mata',
     doctor: 'dr. Maya Lestari, Sp.M',
     schedule: 'Senin – Jumat • 10:00 - 15:00',
+    image: '/images/landing/doc-maya.png',
   },
 ];
 
@@ -648,10 +654,9 @@ export const LandingView: React.FC = () => {
                 <span className="text-[12.5px] text-slate-500">{p.schedule}</span>
               </div>
               <img
-                src="/images/landing/poli-icon.png"
-                alt=""
-                className="h-[82px] w-[82px] shrink-0 object-contain"
-                aria-hidden="true"
+                src={p.image}
+                alt={p.doctor}
+                className="h-[82px] w-[82px] shrink-0 rounded-2xl object-cover object-top mix-blend-multiply"
               />
             </article>
           ))}
