@@ -11,7 +11,7 @@ export interface SelectOption {
 interface AdminKpiItem {
   label: string;
   value: string;
-  hint: string;
+  hint?: string;
   tone?: 'default' | 'teal' | 'amber' | 'blue';
 }
 
@@ -43,7 +43,7 @@ export const AdminKpiStrip: React.FC<AdminKpiStripProps> = ({ kpis }) => {
             >
               {item.value}
             </strong>
-            <span className="text-[11.5px] text-slate-500">{item.hint}</span>
+            {item.hint && <span className="text-[11.5px] text-slate-500">{item.hint}</span>}
           </div>
         </div>
       ))}

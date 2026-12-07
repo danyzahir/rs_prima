@@ -8,12 +8,51 @@ import {
   buildAnnouncementText,
   speakAnnouncement,
 } from '@/features/queue/services/ttsService';
+import type { CallLogEntry } from '@/features/queue/types/queue.types';
+import { todayInJakarta } from '@/features/queue/utils/patientValidation';
+import { apiRequest } from '@/lib/apiClient';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 
 const PAGE_SIZE = 10;
 
 export default function LogPanggilanPage() {
-  const { polyclinics, callLogs, reCallFromLog } = useQueueStore();
+  const { polyclinics, callQueueItem } = useQueueStore();
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
+  const [date, setDate] = useState(todayInJakarta);
+  const [reload, setReload] = useState(0);
+  const [syncError, setSyncError] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    async function loadLogs() {
+      if (pending || document.visibilityState !== 'visible') return;
+      pending = true;
+      try {
+        const rows = await apiRequest<CallLogEntry[]>(`/queue/calls?date=${encodeURIComponent(date)}`, {
+          signal: AbortSignal.timeout(12000),
+        });
+        if (active) {
+          setCallLogs(rows);
+          setSyncError(false);
+        }
+      } catch {
+        if (active) setSyncError(true);
+      } finally {
+        if (active) setLoading(false);
+        pending = false;
+      }
+    }
+    void loadLogs();
+    const timer = window.setInterval(loadLogs, 5000);
+    document.addEventListener('visibilitychange', loadLogs);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', loadLogs);
+    };
+  }, [date, reload]);
 
   const [search, setSearch] = useState('');
   const [roomFilter, setRoomFilter] = useState('ALL');
@@ -31,11 +70,10 @@ export default function LogPanggilanPage() {
   useEffect(() => {
     const syncRoom = () => {
       const sess = getOperationalSession();
-      if (sess.role === 'PERAWAT' && sess.polyclinicId) {
+      if (sess?.role === 'PERAWAT' && sess.polyclinicId) {
         const matched = polyclinics.find((p) => p.id === sess.polyclinicId);
-        const shortRoom = matched ? matched.roomNumber.replace('Ruang ', 'R.') : null;
-        setLockedRoom(shortRoom);
-        if (shortRoom) setRoomFilter(shortRoom);
+        setLockedRoom(matched?.roomNumber ?? null);
+        if (matched) setRoomFilter(matched.roomNumber);
       } else {
         setLockedRoom(null);
       }
@@ -46,8 +84,10 @@ export default function LogPanggilanPage() {
   }, [polyclinics]);
 
   const rooms = useMemo(() => {
-    return Array.from(new Set(callLogs.map((l) => l.roomNumber))).sort();
-  }, [callLogs]);
+    const values = callLogs.map((l) => l.roomNumber);
+    if (lockedRoom) values.push(lockedRoom);
+    return Array.from(new Set(values)).sort();
+  }, [callLogs, lockedRoom]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -67,20 +107,15 @@ export default function LogPanggilanPage() {
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const paginatedLogs = filtered.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const totalCalls = 122 + callLogs.length;
-  const enteredCount = 110 + callLogs.filter((l) => l.statusLabel === 'Masuk Poli').length;
-  const skippedCount = 13 + callLogs.filter((l) => l.statusLabel === 'Terlewati').length;
+  const totalCalls = callLogs.length;
+  const enteredCount = new Set(callLogs.filter((l) => l.statusLabel === 'Masuk Poli').map((l) => l.bookingId)).size;
+  const recallCount = callLogs.filter((l) => l.callNumber > 1).length;
 
-  async function handleRecall(logId: string) {
-    const entry = reCallFromLog(logId);
-    if (!entry) return;
-    const script = buildAnnouncementText({
-      queueCode: entry.queueCode,
-      patientName: entry.patientName,
-      polyclinicName: entry.polyclinicName,
-      roomNumber: entry.roomNumber,
-      includePatientName: true,
-    });
+  async function handleRecall(bookingId: string) {
+    const called = await callQueueItem(bookingId);
+    if (!called) return;
+    setReload((value) => value + 1);
+    const script = buildAnnouncementText({ ...called, includePatientName: true });
     await speakAnnouncement(script, {
       rate: 0.9,
       playBell: true,
@@ -91,12 +126,27 @@ export default function LogPanggilanPage() {
   return (
     <div className="log-page">
       <div className="log-kpi-grid">
-        <StatCard label="Total Panggilan Hari Ini" value={`${totalCalls} Kali`} />
+        <StatCard label="Total Panggilan" value={`${totalCalls} Kali`} />
         <StatCard label="Pasien Hadir / Masuk" value={`${enteredCount} Pasien`} />
-        <StatCard label="Panggil Ulang / Terlewati" value={`${skippedCount} Kali`} />
+        <StatCard label="Panggil Ulang" value={`${recallCount} Kali`} />
       </div>
 
       <Card className="log-filter-card">
+        <input
+          type="date"
+          value={date}
+          max={todayInJakarta()}
+          aria-label="Tanggal panggilan"
+          className="dash-input log-select"
+          onChange={(e) => {
+            if (!e.target.value || e.target.value === date) return;
+            setCallLogs([]);
+            setLoading(true);
+            setSyncError(false);
+            setDate(e.target.value);
+            setCurrentPage(1);
+          }}
+        />
         <input
           type="text"
           value={search}
@@ -140,6 +190,8 @@ export default function LogPanggilanPage() {
         </select>
       </Card>
 
+      {loading && <p role="status">Memuat riwayat panggilan…</p>}
+      {syncError && <p role="status">Riwayat panggilan belum dapat dimuat. Sistem akan mencoba lagi.</p>}
       <Card className="log-table-card">
         <div className="log-table-scroll">
           <table className="log-table">
@@ -155,6 +207,9 @@ export default function LogPanggilanPage() {
               </tr>
             </thead>
             <tbody>
+              {!loading && !syncError && filtered.length === 0 && (
+                <tr><td colSpan={7}>Tidak ada panggilan untuk tanggal dan filter ini.</td></tr>
+              )}
               {paginatedLogs.map((row) => (
                 <tr key={row.id}>
                   <td>
@@ -177,14 +232,11 @@ export default function LogPanggilanPage() {
                     {row.officerName} • {row.timeLabel}
                   </td>
                   <td>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleRecall(row.id)}
-                    >
-                      Panggil Ulang
-                    </Button>
+                    {row.canRecall && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => handleRecall(row.bookingId)}>
+                        Panggil Ulang
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}

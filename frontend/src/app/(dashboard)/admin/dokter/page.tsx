@@ -113,9 +113,9 @@ export default function AdminDokterPage() {
     <div className="admin-page">
       <AdminKpiStrip
         kpis={[
-          { label: 'Total Dokter Spesialis', value: `${doctors.length} Dokter`, hint: 'Semua poli', tone: 'default' },
-          { label: 'Status Praktik Aktif', value: `${activeCount} Aktif`, hint: 'Siap melayani', tone: 'teal' },
-          { label: 'Nonaktif / Arsip Soft-Delete', value: `${inactiveCount} Dokter`, hint: 'is_active=false', tone: 'amber' },
+          { label: 'Total Dokter Spesialis', value: `${doctors.length} Dokter`, tone: 'default' },
+          { label: 'Status Praktik Aktif', value: `${activeCount} Aktif`, tone: 'teal' },
+          { label: 'Nonaktif / Arsip Soft-Delete', value: `${inactiveCount} Dokter`, tone: 'amber' },
         ]}
       />
 

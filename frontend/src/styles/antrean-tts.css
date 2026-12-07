@@ -1,0 +1,402 @@
+@layer components {
+/* =========================================================
+   PAGE 04: PANEL PANGGIL TTS
+   ========================================================= */
+.tts-layout {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 18px;
+  align-items: start;
+}
+
+.tts-heading {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--teal-brand);
+  margin-bottom: 12px;
+}
+
+.tts-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.tts-card-actions {
+  margin-top: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tts-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.active-call-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.active-call-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.active-call-code {
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--teal-brand);
+}
+
+.active-call-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.active-call-poli {
+  font-size: 12px;
+  color: #0d9488;
+  font-weight: 500;
+}
+
+.active-call-script {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.tts-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tts-settings-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--teal-brand);
+}
+
+.rate-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tts-range {
+  width: 100%;
+  accent-color: #0d9488;
+}
+
+.tts-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tts-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.tts-check-row input {
+  accent-color: #0d5c63;
+}
+
+.tts-setting-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+
+/* =========================================================
+   PAGE 04B: LOG PANGGILAN ANTREAN
+   ========================================================= */
+.log-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.log-header h1 {
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.log-header p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.log-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.log-filter-card {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: 1fr 180px 180px;
+  gap: 12px;
+}
+
+.log-select {
+  height: 44px;
+}
+
+.log-table-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.log-table-scroll {
+  overflow-x: auto;
+}
+
+.log-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+
+.log-table thead th {
+  background: #f8fafc;
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.log-table tbody td {
+  padding: 18px 16px;
+  font-size: 13px;
+  color: #334155;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.log-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.td-strong {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+
+/* =========================================================
+   POLI-SCOPED PANEL PANGGIL TTS ADDITIONS
+   ========================================================= */
+.tts-poli-bar-card {
+  margin-bottom: 18px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tts-poli-bar-info {
+  min-width: 0;
+}
+
+.tts-poli-bar-control {
+  flex-shrink: 0;
+}
+
+.tts-poli-select {
+  min-width: 300px;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .tts-poli-bar-control,
+  .tts-poli-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.tts-poli-picker-card {
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tts-poli-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tts-picker-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--teal-brand);
+}
+
+.tts-picker-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.tts-poli-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.tts-poli-pill {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tts-poli-pill:hover:not(.is-selected) {
+  border-color: #0d9488;
+  background: #f8fafc;
+}
+
+.tts-poli-pill.is-selected {
+  border-color: #0d9488;
+  background: #f0fdfa;
+  box-shadow: 0 3px 12px rgba(13, 148, 136, 0.12);
+}
+
+.tts-poli-pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tts-poli-room {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0d9488;
+}
+
+.tts-poli-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tts-scoped-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.tts-scoped-bar .tts-heading {
+  margin-bottom: 2px;
+}
+
+.tts-scoped-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tts-search-scoped {
+  margin-bottom: 14px;
+}
+
+.tts-search-scoped .search-box-input {
+  width: 100%;
+}
+
+.tts-bottom-next-action {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tts-select-prompt,
+.tts-empty-poli {
+  text-align: center;
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.tts-prompt-badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0d5c63;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.tts-select-prompt h3 {
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tts-select-prompt p {
+  max-width: 480px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.tts-prompt-quick {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tts-right-empty {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+}

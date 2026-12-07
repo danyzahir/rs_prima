@@ -19,9 +19,9 @@ function getInitials(name: string): string {
 
 export default function ProfilePage() {
   const { showToast } = useToast();
-  const [session, setSession] = useState<AuthenticatedUser>(() => getOperationalSession());
-  const [fullName, setFullName] = useState(session.fullName);
-  const [email, setEmail] = useState(session.email || '');
+  const [session, setSession] = useState(() => getOperationalSession());
+  const [fullName, setFullName] = useState(session?.fullName ?? '');
+  const [email, setEmail] = useState(session?.email || '');
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -30,8 +30,8 @@ export default function ProfilePage() {
     const sync = () => {
       const current = getOperationalSession();
       setSession(current);
-      setFullName(current.fullName);
-      setEmail(current.email || '');
+      setFullName(current?.fullName ?? '');
+      setEmail(current?.email || '');
     };
     sync();
     window.addEventListener(SESSION_CHANGE_EVENT, sync);
@@ -53,25 +53,14 @@ export default function ProfilePage() {
 
     setSaving(true);
     try {
-      await apiRequest(`/admin/users/${session.uid}`, {
+      const updated = await apiRequest<AuthenticatedUser>('/auth/profile', {
         method: 'PUT',
         body: JSON.stringify({
-          username: session.username,
           email: email.trim(),
           fullName: fullName.trim(),
-          role: session.role,
-          polyclinicId: session.polyclinicId,
-          polyclinicName: session.polyclinicName,
-          isActive: session.isActive,
           ...(password ? { password } : {}),
         }),
       });
-
-      const updated: AuthenticatedUser = {
-        ...session,
-        fullName: fullName.trim(),
-        email: email.trim() || null,
-      };
       saveOperationalSession(updated);
       setSession(updated);
       setPassword('');
@@ -86,6 +75,8 @@ export default function ProfilePage() {
       setSaving(false);
     }
   }
+
+  if (!session) return null;
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_1fr]">

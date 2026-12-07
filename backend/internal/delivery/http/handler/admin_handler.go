@@ -2,8 +2,13 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
+
+	"rs-prima-backend/internal/delivery/http/middleware"
+	"rs-prima-backend/internal/domain"
 
 	"rs-prima-backend/internal/pkg/response"
 	"rs-prima-backend/internal/repository/postgres"
@@ -40,7 +45,7 @@ func (h *AdminHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.repo.CreateUser(r.Context(), req)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, err.Error())
+		writeUserSaveError(w, err)
 		return
 	}
 	response.Success(w, http.StatusCreated, "pengguna berhasil ditambahkan", item)
@@ -56,20 +61,89 @@ func (h *AdminHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.repo.UpdateUser(r.Context(), uid, req)
 	if err != nil {
-		response.Error(w, http.StatusBadRequest, err.Error())
+		writeUserSaveError(w, err)
 		return
 	}
 	response.Success(w, http.StatusOK, "pengguna berhasil diperbarui", item)
 }
 
+func writeUserSaveError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, postgres.ErrCounterOccupied) {
+		status = http.StatusConflict
+	}
+	response.Error(w, status, err.Error())
+}
+
+func (h *AdminHandler) UpdateOwnProfile(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAdminBodyBytes)
+	var req struct {
+		FullName        string                  `json:"fullName"`
+		Email           string                  `json:"email"`
+		Password        string                  `json:"password"`
+		PatientIdentity *domain.PatientIdentity `json:"patientIdentity"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "format JSON tidak valid")
+		return
+	}
+	req.FullName = strings.TrimSpace(req.FullName)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if len(req.FullName) < 2 || len(req.FullName) > 150 || len(req.Email) > 150 ||
+		(req.Password != "" && (len(req.Password) < 8 || len(req.Password) > 72)) {
+		response.Error(w, http.StatusBadRequest, "nama, email, atau kata sandi tidak valid")
+		return
+	}
+	current, ok := middleware.UserFromContext(r.Context())
+	if !ok {
+		response.Error(w, http.StatusUnauthorized, "autentikasi diperlukan")
+		return
+	}
+	if identity := req.PatientIdentity; identity != nil {
+		if current.Role != domain.RoleUser {
+			response.Error(w, http.StatusForbidden, "identitas pasien hanya tersedia untuk akun pasien")
+			return
+		}
+		identity.NIK = strings.TrimSpace(identity.NIK)
+		identity.BirthDate = strings.TrimSpace(identity.BirthDate)
+		identity.Phone = strings.TrimSpace(identity.Phone)
+		identity.Address = strings.TrimSpace(identity.Address)
+		if !domain.ValidPatientBirthIdentity(identity.NIK, identity.BirthDate) {
+			response.Error(w, http.StatusBadRequest, domain.ErrInvalidPatientIdentity.Error())
+			return
+		}
+		if len(identity.Phone) < 10 || len(identity.Phone) > 13 || !strings.HasPrefix(identity.Phone, "08") || strings.Trim(identity.Phone, "0123456789") != "" {
+			response.Error(w, http.StatusBadRequest, "nomor telepon wajib diawali 08 dan berisi 10–13 digit")
+			return
+		}
+		if (identity.Gender != "L" && identity.Gender != "P") || len(identity.Address) > 500 {
+			response.Error(w, http.StatusBadRequest, "jenis kelamin atau alamat pasien tidak valid")
+			return
+		}
+	}
+	user := *current
+	if err := h.repo.UpdateOwnProfile(r.Context(), &user, req.FullName, req.Email, req.Password, req.PatientIdentity); err != nil {
+		response.Error(w, http.StatusBadRequest, "profil gagal disimpan; periksa apakah email sudah digunakan")
+		return
+	}
+	response.Success(w, http.StatusOK, "profil berhasil diperbarui", user)
+}
+
 func (h *AdminHandler) ToggleUser(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("uid")
-	active, err := h.repo.ToggleUserStatus(r.Context(), uid)
+	active, counter, err := h.repo.ToggleUserStatus(r.Context(), uid)
+	if errors.Is(err, postgres.ErrCounterOccupied) {
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		response.Error(w, http.StatusNotFound, "pengguna tidak ditemukan")
 		return
 	}
-	response.Success(w, http.StatusOK, "status pengguna diperbarui", map[string]bool{"isActive": active})
+	response.Success(w, http.StatusOK, "status pengguna diperbarui", struct {
+		IsActive      bool   `json:"isActive"`
+		CounterNumber string `json:"counterNumber,omitempty"`
+	}{active, counter})
 }
 
 // --- PATIENTS ---
@@ -229,12 +303,21 @@ func (h *AdminHandler) ToggleDoctor(w http.ResponseWriter, r *http.Request) {
 // --- SCHEDULES ---
 
 func (h *AdminHandler) ListSchedules(w http.ResponseWriter, r *http.Request) {
-	items, err := h.repo.ListSchedules(r.Context())
+	items, err := h.repo.ListSchedules(r.Context(), false)
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "gagal mengambil data jadwal")
 		return
 	}
 	response.Success(w, http.StatusOK, "daftar jadwal", items)
+}
+
+func (h *AdminHandler) ListBookableSchedules(w http.ResponseWriter, r *http.Request) {
+	items, err := h.repo.ListSchedules(r.Context(), true)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, "gagal mengambil data jadwal")
+		return
+	}
+	response.Success(w, http.StatusOK, "daftar jadwal aktif", items)
 }
 
 func (h *AdminHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +333,24 @@ func (h *AdminHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Success(w, http.StatusCreated, "jadwal berhasil ditambahkan", item)
+}
+
+func (h *AdminHandler) CreateScheduleRange(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAdminBodyBytes)
+	var req struct {
+		postgres.AdminScheduleDTO
+		EndDate string `json:"endDate"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "format JSON tidak valid")
+		return
+	}
+	items, err := h.repo.CreateScheduleRange(r.Context(), req.AdminScheduleDTO, req.EndDate)
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.Success(w, http.StatusCreated, "periode jadwal berhasil ditambahkan", items)
 }
 
 func (h *AdminHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request) {

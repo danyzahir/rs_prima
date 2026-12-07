@@ -1,0 +1,605 @@
+@layer components {
+/* =========================================================
+   PAGE 05: DISPLAY TV MONITOR
+   ========================================================= */
+.tv-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tv-header-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px;
+}
+
+.tv-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--teal-brand);
+}
+
+.tv-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.tv-clock {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-header-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tv-poli-select {
+  height: 38px;
+  font-size: 12.5px;
+}
+
+.tv-main-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 18px;
+  align-items: stretch;
+}
+
+.tv-stage {
+  position: relative;
+  border-radius: 20px;
+  background: linear-gradient(142deg, #042f2e 0%, #0d5c63 52%, #0f766e 100%);
+  color: #ffffff;
+  padding: clamp(32px, 5vw, 56px) 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(4, 47, 46, 0.22);
+}
+
+.tv-tri {
+  position: absolute;
+  border: 2px solid rgba(94, 234, 212, 0.14);
+  transform: rotate(22deg);
+  pointer-events: none;
+}
+
+.tv-tri-1 {
+  width: 140px;
+  height: 140px;
+  top: 28px;
+  right: 28px;
+}
+
+.tv-tri-2 {
+  width: 110px;
+  height: 110px;
+  bottom: 36px;
+  left: 32px;
+}
+
+.tv-stage-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tv-call-meta {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #99f6e4;
+}
+
+.tv-big-code {
+  margin-top: 12px;
+  font-size: clamp(56px, 7vw, 92px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.tv-patient-name {
+  margin-top: 16px;
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 700;
+}
+
+.tv-doctor-name {
+  margin-top: 6px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.tv-room-pill {
+  margin-top: 22px;
+  padding: 11px 28px;
+  border-radius: 10px;
+  background: var(--btn-gradient);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tv-right-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tv-wait-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tv-wait-head h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tv-wait-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0d5c63;
+}
+
+.tv-wait-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tv-wait-scroll {
+  max-height: 236px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.tv-wait-row {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tv-wait-row.is-current-call {
+  border: 1.5px solid #0d9488;
+  background: #ffffff;
+}
+
+.tv-current-tag {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #0d5c63;
+}
+
+.tv-wait-meta {
+  min-width: 0;
+}
+
+.tv-wait-name {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tv-wait-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.tv-wait-empty {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.tv-info-block h4 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--teal-brand);
+  margin-bottom: 10px;
+}
+
+.tv-banner-wrap {
+  border-radius: 10px 10px 0 0;
+  overflow: hidden;
+  height: 150px;
+}
+
+.tv-banner-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tv-banner-caption {
+  padding: 10px 14px;
+  border-radius: 0 0 10px 10px;
+  background: linear-gradient(135deg, #042f2e 0%, #0d5c63 100%);
+  color: #ffffff;
+}
+
+.tv-banner-caption strong {
+  display: block;
+  font-size: 13px;
+}
+
+.tv-banner-caption span {
+  display: block;
+  font-size: 11px;
+  color: #ccfbf1;
+  margin-top: 2px;
+}
+
+.tv-ticker-bar {
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tv-ticker-text {
+  font-size: 13px;
+  color: #334155;
+  font-weight: 500;
+}
+
+
+/* =========================================================
+   TV MONITOR MULTI-POLI BOARD (ALL REGISTERED POLIS)
+   ========================================================= */
+.tv-poli-board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tv-poli-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tv-poli-board-head h3 {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tv-poli-board-head p {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.tv-all-poli-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 12px;
+}
+
+.tv-poli-tile {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.tv-poli-tile:hover {
+  border-color: #0d9488;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.tv-poli-tile.is-active-call {
+  border-color: #0d9488;
+  background: #f0fdfa;
+  box-shadow: 0 4px 14px rgba(13, 148, 136, 0.12);
+}
+
+.tv-poli-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv-poli-tile-room {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0d9488;
+}
+
+.tv-poli-tile-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.tv-poli-tile-current {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tv-poli-tile.is-active-call .tv-poli-tile-current {
+  background: #ffffff;
+  border-color: #99f6e4;
+}
+
+.tv-poli-tile-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tv-poli-tile-code-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tv-poli-tile-code {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--teal-brand);
+  flex-shrink: 0;
+}
+
+.tv-poli-tile-patient {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-poli-tile-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.tv-poli-tile-next strong {
+  color: #0f172a;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   TV MONITOR CLEAN POLI QUEUE CARDS GRID
+   ========================================================= */
+.tv-cards-only-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.tv-cards-only-grid.is-single-poli {
+  grid-template-columns: minmax(0, 680px);
+}
+
+.tv-poli-monitor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+}
+
+.tv-pm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tv-pm-room {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0d9488;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tv-pm-name {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.tv-pm-stage {
+  border-radius: 14px;
+  padding: 18px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 148px;
+}
+
+.tv-pm-stage.has-call {
+  background: linear-gradient(142deg, #042f2e 0%, #0d5c63 55%, #0f766e 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(4, 47, 46, 0.16);
+}
+
+.tv-pm-stage.is-idle {
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  color: #475569;
+}
+
+.tv-pm-stage-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  opacity: 0.85;
+}
+
+.tv-pm-stage.has-call .tv-pm-stage-label {
+  color: #99f6e4;
+}
+
+.tv-pm-code {
+  margin-top: 6px;
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.tv-pm-stage.is-idle .tv-pm-code {
+  color: #94a3b8;
+}
+
+.tv-pm-patient {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tv-pm-doctor {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.tv-pm-next-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.tv-pm-next-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.tv-pm-next-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tv-pm-next-row {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tv-pm-next-patient {
+  min-width: 0;
+}
+
+.tv-pm-next-patient strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-pm-next-patient span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-pm-more {
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0d9488;
+  padding-top: 2px;
+}
+
+.tv-pm-next-empty {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+}

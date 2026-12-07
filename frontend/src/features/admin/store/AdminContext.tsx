@@ -21,11 +21,11 @@ interface AdminContextValue {
   toggleDoctorStatus: (id: string) => void;
   savePolyclinic: (record: Omit<MasterPolyclinicRecord, 'id'> & { id?: number }) => void;
   togglePolyclinicStatus: (id: number) => void;
-  saveSchedule: (record: Omit<MasterScheduleRecord, 'id'> & { id?: string }) => void;
+  saveSchedule: (record: Omit<MasterScheduleRecord, 'id'> & { id?: string }, endDate?: string) => Promise<boolean>;
   toggleScheduleStatus: (id: string) => void;
   releaseVipQuota: (id: string) => void;
   savePatient: (record: Omit<MasterPatientRecord, 'id'> & { id?: string }) => void;
-  saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) => void;
+  saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) => Promise<boolean>;
   toggleUserStatus: (id: string) => void;
 }
 
@@ -45,7 +45,7 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
   URL.revokeObjectURL(url);
 }
 
-export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: boolean }> = ({ children, enabled = true }) => {
   const [doctors, setDoctors] = useState<MasterDoctorRecord[]>([]);
   const [polyclinics, setPolyclinics] = useState<MasterPolyclinicRecord[]>([]);
   const [schedules, setSchedules] = useState<MasterScheduleRecord[]>([]);
@@ -69,8 +69,8 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (enabled) void loadAll();
+  }, [enabled, loadAll]);
 
   function saveDoctor(record: Omit<MasterDoctorRecord, 'id'> & { id?: string }) {
     const isEdit = Boolean(record.id);
@@ -156,32 +156,30 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   }
 
-  function saveSchedule(record: Omit<MasterScheduleRecord, 'id'> & { id?: string }) {
+  async function saveSchedule(record: Omit<MasterScheduleRecord, 'id'> & { id?: string }, endDate?: string) {
     const isEdit = Boolean(record.id);
-    const req = isEdit
-      ? apiRequest<MasterScheduleRecord>(`/admin/schedules/${record.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(record),
-        })
-      : apiRequest<MasterScheduleRecord>('/admin/schedules', {
+    try {
+      if (!isEdit && endDate) {
+        const added = await apiRequest<MasterScheduleRecord[]>('/admin/schedules/range', {
           method: 'POST',
+          body: JSON.stringify({ ...record, endDate }),
+        });
+        setSchedules((prev) => [...added, ...prev]);
+        showToast(`${added.length} jadwal praktik berhasil ditambahkan.`);
+      } else {
+        const path = isEdit ? `/admin/schedules/${record.id}` : '/admin/schedules';
+        const saved = await apiRequest<MasterScheduleRecord>(path, {
+          method: isEdit ? 'PUT' : 'POST',
           body: JSON.stringify(record),
         });
-
-    void req
-      .then((saved) => {
-        setSchedules((prev) =>
-          isEdit ? prev.map((s) => (s.id === saved.id ? saved : s)) : [saved, ...prev],
-        );
-        showToast(
-          isEdit
-            ? `Jadwal & kuota ${saved.doctorName} berhasil diperbarui.`
-            : `Jadwal baru ${saved.doctorName} berhasil ditambahkan ke database.`,
-        );
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.', { tone: 'warning' });
-      });
+        setSchedules((prev) => isEdit ? prev.map((s) => s.id === saved.id ? saved : s) : [saved, ...prev]);
+        showToast(isEdit ? `Jadwal ${saved.doctorName} berhasil diperbarui.` : `Jadwal ${saved.doctorName} berhasil ditambahkan.`);
+      }
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.', { tone: 'warning' });
+      return false;
+    }
   }
 
   function toggleScheduleStatus(id: string) {
@@ -247,39 +245,32 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
   }
 
-  function saveUser(record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) {
+  async function saveUser(record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) {
     const isEdit = Boolean(record.id);
-    const req = isEdit
-      ? apiRequest<MasterUserAccountRecord>(`/admin/users/${record.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(record),
-        })
-      : apiRequest<MasterUserAccountRecord>('/admin/users', {
-          method: 'POST',
-          body: JSON.stringify(record),
-        });
-
-    void req
-      .then((saved) => {
-        setUsers((prev) =>
-          isEdit ? prev.map((u) => (u.id === saved.id ? saved : u)) : [saved, ...prev],
-        );
-        showToast(
-          isEdit
-            ? `Akun "${saved.fullName}" berhasil diperbarui.`
-            : `Akun "${saved.fullName}" berhasil disimpan ke database.`,
-        );
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal menyimpan akun pengguna.', { tone: 'warning' });
+    try {
+      const saved = await apiRequest<MasterUserAccountRecord>(isEdit ? `/admin/users/${record.id}` : '/admin/users', {
+        method: isEdit ? 'PUT' : 'POST',
+        body: JSON.stringify(record),
       });
+      setUsers((prev) => isEdit ? prev.map((u) => u.id === saved.id ? saved : u) : [saved, ...prev]);
+      showToast(isEdit ? `Akun "${saved.fullName}" berhasil diperbarui.` : `Akun "${saved.fullName}" berhasil disimpan ke database.`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal menyimpan akun pengguna.', { tone: 'warning' });
+      return false;
+    }
   }
 
   function toggleUserStatus(id: string) {
     const target = users.find((u) => u.id === id);
-    void apiRequest<{ isActive: boolean }>(`/admin/users/${id}/toggle`, { method: 'PATCH' })
+    void apiRequest<Pick<MasterUserAccountRecord, 'isActive' | 'counterNumber'>>(`/admin/users/${id}/toggle`, { method: 'PATCH' })
       .then((res) => {
-        setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, isActive: res.isActive } : u)));
+        setUsers((prev) => prev.map((u) => u.id === id ? {
+          ...u,
+          isActive: res.isActive,
+          counterNumber: res.counterNumber ?? u.counterNumber,
+          subtitle: res.counterNumber ?? u.subtitle,
+        } : u));
         if (target) {
           showToast(`Akun "${target.fullName}" sekarang ${res.isActive ? 'Aktif' : 'Nonaktif'}.`);
         }

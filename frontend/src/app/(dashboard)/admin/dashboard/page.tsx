@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Card, StatusBadge } from '@/components/ui';
 import { useAdminStore } from '@/features/admin/store/AdminContext';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
+import { toInputDate } from '@/features/queue/utils/patientValidation';
 import { usePageSearchListener } from '@/lib/usePageSearch';
 
 const MONTH_NAMES = [
@@ -12,6 +13,7 @@ const MONTH_NAMES = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 const DAY_NAMES = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
+const SUMMARY_LINK_CLASS = 'block rounded-[14px] border-[1.5px] border-slate-200 bg-white p-4 no-underline transition hover:border-teal-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700';
 
 export default function AdminDashboardPage() {
   const { doctors, polyclinics, schedules, patients, users } = useAdminStore();
@@ -63,14 +65,27 @@ export default function AdminDashboardPage() {
   }, [activeSchedules]);
 
   const sessionTrend = useMemo(() => {
-    const pagi = activeBookings.filter((b) => b.sessionName === 'PAGI').length;
-    const siang = activeBookings.filter((b) => b.sessionName === 'SIANG').length;
-    const sore = activeBookings.filter((b) => b.sessionName === 'SORE').length;
+    const sessions = [
+      { name: 'PAGI', label: 'Pagi' },
+      { name: 'SIANG', label: 'Siang' },
+      { name: 'SORE', label: 'Sore' },
+    ].map(({ name, label }) => ({
+      label,
+      count: activeBookings.filter((booking) => booking.sessionName === name).length,
+    }));
+    const maxCount = Math.max(1, ...sessions.map((session) => session.count));
+    const baseline = 88;
+    const points = sessions.map((session, index) => {
+      const x = 50 + index * 100;
+      const y = baseline - (session.count / maxCount) * 76;
+      return `${x},${y}`;
+    });
+    const line = `M${points.join(' L')}`;
     const checkedIn = activeBookings.filter(
       (b) => b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED' || b.queueStatus === 'DONE',
     ).length;
     const checkInPct = activeBookings.length > 0 ? Math.round((checkedIn / activeBookings.length) * 100) : 0;
-    return { pagi, siang, sore, checkedIn, checkInPct };
+    return { sessions, line, area: `${line} L250,${baseline} L50,${baseline} Z`, checkedIn, checkInPct };
   }, [activeBookings]);
 
   const patientRatio = useMemo(() => {
@@ -100,21 +115,26 @@ export default function AdminDashboardPage() {
     });
   }, [activePolis, doctors, schedules]);
 
+  const scheduledDates = useMemo(
+    () => new Set(schedules.filter((s) => s.isActive).map((s) => toInputDate(s.practiceDate))),
+    [schedules],
+  );
+
   const calendarCells = useMemo(() => {
     const year = calCursor.getFullYear();
     const month = calCursor.getMonth();
     const firstDay = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const today = new Date();
-    const cells: { day: number | null; isToday: boolean }[] = [];
-    for (let i = 0; i < firstDay; i++) cells.push({ day: null, isToday: false });
+    const cells: Array<{ date: string; day: number; isToday: boolean } | null> = Array(firstDay).fill(null);
+    const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
     for (let d = 1; d <= daysInMonth; d++) {
       const isToday =
         mounted &&
         today.getFullYear() === year &&
         today.getMonth() === month &&
         today.getDate() === d;
-      cells.push({ day: d, isToday });
+      cells.push({ date: `${monthPrefix}-${String(d).padStart(2, '0')}`, day: d, isToday });
     }
     return cells;
   }, [calCursor, mounted]);
@@ -130,7 +150,7 @@ export default function AdminDashboardPage() {
       <div className="flex min-w-0 flex-col gap-5">
         {/* 4 KPI Summary Cards */}
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="border-[1.5px] border-slate-200 p-4">
+          <Link href="/admin/jadwal" className={SUMMARY_LINK_CLASS}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-600">Jadwal Aktif</div>
@@ -146,9 +166,9 @@ export default function AdminDashboardPage() {
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
             </div>
-          </Card>
+          </Link>
 
-          <Card className="border-[1.5px] border-slate-200 p-4">
+          <Link href="/admin/pasien" className={SUMMARY_LINK_CLASS}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-600">Pasien Terdaftar</div>
@@ -161,9 +181,9 @@ export default function AdminDashboardPage() {
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
               </svg>
             </div>
-          </Card>
+          </Link>
 
-          <Card className="border-[1.5px] border-slate-200 p-4">
+          <Link href="/admin/dokter" className={SUMMARY_LINK_CLASS}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-600">Dokter Aktif</div>
@@ -176,9 +196,9 @@ export default function AdminDashboardPage() {
                 <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
               </svg>
             </div>
-          </Card>
+          </Link>
 
-          <Card className="border-[1.5px] border-slate-200 p-4">
+          <Link href="/loket/checkin" className={SUMMARY_LINK_CLASS}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-600">Antrean Aktif</div>
@@ -192,7 +212,7 @@ export default function AdminDashboardPage() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-          </Card>
+          </Link>
         </div>
 
         {/* 2 Area / Trend Chart Cards */}
@@ -214,7 +234,7 @@ export default function AdminDashboardPage() {
               </StatusBadge>
             </div>
             <div className="mt-3">
-              <svg viewBox="0 0 320 96" className="h-24 w-full overflow-visible">
+              <svg viewBox="0 0 300 96" preserveAspectRatio="none" aria-hidden="true" className="h-24 w-full">
                 <defs>
                   <linearGradient id="gradTealArea" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#0d9488" stopOpacity="0.28" />
@@ -222,23 +242,21 @@ export default function AdminDashboardPage() {
                   </linearGradient>
                 </defs>
                 <path
-                  d="M0,78 L55,78 L95,48 L155,48 L195,30 L255,30 L320,10 L320,90 L0,90 Z"
+                  d={sessionTrend.area}
                   fill="url(#gradTealArea)"
                 />
                 <path
-                  d="M0,78 L55,78 L95,48 L155,48 L195,30 L255,30 L320,10"
+                  d={sessionTrend.line}
                   fill="none"
                   stroke="#0d9488"
                   strokeWidth="3"
+                  vectorEffect="non-scaling-stroke"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               </svg>
-              <div className="mt-1.5 flex justify-between text-[11px] font-bold text-slate-500">
-                <span>Pagi ({sessionTrend.pagi})</span>
-                <span>Siang ({sessionTrend.siang})</span>
-                <span>Sore ({sessionTrend.sore})</span>
-                <span>Aktif ({activeBookings.length})</span>
+              <div className="mt-1.5 grid grid-cols-3 text-center text-[11px] font-bold text-slate-500">
+                {sessionTrend.sessions.map(({ label, count }) => <span key={label}>{label} ({count})</span>)}
               </div>
             </div>
           </Card>
@@ -462,21 +480,33 @@ export default function AdminDashboardPage() {
             ))}
           </div>
           <div className="mt-1 grid grid-cols-7 gap-1 text-center text-xs">
-            {calendarCells.map((cell, idx) => (
-              <div
-                key={idx}
-                className={`flex h-7 items-center justify-center rounded-full font-semibold ${
-                  cell.day === null
-                    ? ''
-                    : cell.isToday
-                      ? 'bg-teal-600 font-extrabold text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {cell.day ?? ''}
-              </div>
-            ))}
+            {calendarCells.map((cell, idx) => {
+              if (!cell) return <div key={`empty-${idx}`} aria-hidden="true" />;
+              const hasSchedule = scheduledDates.has(cell.date);
+              return (
+                <time
+                  key={cell.date}
+                  dateTime={cell.date}
+                  aria-current={cell.isToday ? 'date' : undefined}
+                  className={`relative flex h-7 items-center justify-center rounded-full font-semibold ${
+                    cell.isToday ? 'bg-teal-700 font-extrabold text-white' : 'text-slate-700'
+                  }`}
+                >
+                  {cell.day}
+                  {hasSchedule && (
+                    <>
+                      <span aria-hidden="true" className={`absolute bottom-0.5 size-1.5 rounded-full ${cell.isToday ? 'bg-white' : 'bg-teal-700'}`} />
+                      <span className="sr-only"> Ada jadwal praktik</span>
+                    </>
+                  )}
+                </time>
+              );
+            })}
           </div>
+          <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-teal-700" />
+            Ada jadwal praktik
+          </p>
         </Card>
 
         <Card className="border-[1.5px] border-slate-200 p-4">

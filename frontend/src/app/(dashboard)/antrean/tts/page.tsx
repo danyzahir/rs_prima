@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
 import { getOperationalSession, SESSION_CHANGE_EVENT } from '@/features/auth/utils/sessionStorage';
@@ -10,6 +10,8 @@ import {
   speakAnnouncement,
   stopTtsSpeech,
 } from '@/features/queue/services/ttsService';
+import type { QueueCallResult } from '@/features/queue/types/queue.types';
+import { todayInJakarta } from '@/features/queue/utils/patientValidation';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 
 const PAGE_SIZE = 10;
@@ -20,6 +22,7 @@ export default function PanelPanggilTtsPage() {
     bookings,
     activeCalledByPoli,
     callQueueItem,
+    callNextInPoli,
     markQueueDone,
   } = useQueueStore();
 
@@ -38,7 +41,7 @@ export default function PanelPanggilTtsPage() {
   useEffect(() => {
     const syncPoli = () => {
       const sess = getOperationalSession();
-      if (sess.role === 'PERAWAT' && sess.polyclinicId) {
+      if (sess?.role === 'PERAWAT' && sess.polyclinicId) {
         setLockedPoliId(sess.polyclinicId);
         setSelectedPoliId(sess.polyclinicId);
       } else {
@@ -62,6 +65,9 @@ export default function PanelPanggilTtsPage() {
   const [playBell, setPlayBell] = useState(true);
   const [repeatTwice, setRepeatTwice] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [callPending, setCallPending] = useState(false);
+  const callLock = useRef(false);
+  const today = todayInJakarta();
 
   const poliCounts = useMemo(() => {
     const map: Record<number, number> = {};
@@ -70,14 +76,14 @@ export default function PanelPanggilTtsPage() {
     }
     for (const b of bookings) {
       if (
-        b.bookingStatus !== 'CANCELLED' &&
+        b.visitDate === today && b.bookingStatus === 'CONFIRMED' &&
         (b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED')
       ) {
         map[b.polyclinicId] = (map[b.polyclinicId] || 0) + 1;
       }
     }
     return map;
-  }, [polyclinics, bookings]);
+  }, [polyclinics, bookings, today]);
 
   const selectedPoli = useMemo(
     () => polyclinics.find((p) => p.id === selectedPoliId) || null,
@@ -89,21 +95,22 @@ export default function PanelPanggilTtsPage() {
     const q = search.trim().toLowerCase();
     return bookings.filter((b) => {
       if (b.polyclinicId !== selectedPoliId) return false;
-      if (b.bookingStatus === 'CANCELLED') return false;
+      if (b.visitDate !== today || b.bookingStatus !== 'CONFIRMED') return false;
       if (b.queueStatus !== 'CHECKED_IN' && b.queueStatus !== 'CALLED') return false;
       if (q) {
         const hay = `${b.patientName} ${b.queueCode} ${b.doctorName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
-  }, [bookings, selectedPoliId, search]);
-
-  const nextToCallInPoli = useMemo(() => {
-    return (
-      readyListForPoli.find((b) => b.queueStatus === 'CHECKED_IN') || readyListForPoli[0] || null
+    }).sort((a, b) =>
+      (a.practiceStart ?? '').localeCompare(b.practiceStart ?? '') ||
+      Number(b.patientType === 'VIP') - Number(a.patientType === 'VIP') ||
+      a.queueNumber - b.queueNumber,
     );
-  }, [readyListForPoli]);
+  }, [bookings, selectedPoliId, search, today]);
+
+  const canCallNext = bookings.some((b) => b.polyclinicId === selectedPoliId &&
+    b.visitDate === today && b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CHECKED_IN');
 
   const totalPages = Math.max(1, Math.ceil(readyListForPoli.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -115,13 +122,11 @@ export default function PanelPanggilTtsPage() {
     const poliActiveId = activeCalledByPoli[selectedPoliId];
     return (
       bookings.find(
-        (b) => b.id === poliActiveId && b.polyclinicId === selectedPoliId && b.queueStatus !== 'DONE',
+        (b) => b.id === poliActiveId && b.polyclinicId === selectedPoliId && b.visitDate === today && b.queueStatus === 'CALLED',
       ) ||
-      readyListForPoli.find((b) => b.queueStatus === 'CALLED') ||
-      readyListForPoli[0] ||
       null
     );
-  }, [selectedPoliId, activeCalledByPoli, bookings, readyListForPoli]);
+  }, [selectedPoliId, activeCalledByPoli, bookings, today]);
 
   const activeAnnouncement = activeItemForPoli
     ? buildAnnouncementText({
@@ -140,17 +145,17 @@ export default function PanelPanggilTtsPage() {
     setIsSpeaking(false);
   }
 
-  async function handleCallPatient(bookingId: string) {
-    const updated = callQueueItem(bookingId);
-    if (!updated) return;
-    const msg = buildAnnouncementText({
-      queueCode: updated.queueCode,
-      patientName: updated.patientName,
-      polyclinicName: updated.polyclinicName,
-      roomNumber: updated.roomNumber,
-      includePatientName,
-    });
-    await triggerSpeak(msg);
+  async function announceCall(send: () => Promise<QueueCallResult | null>) {
+    if (callLock.current) return;
+    callLock.current = true;
+    setCallPending(true);
+    try {
+      const called = await send();
+      if (called) await triggerSpeak(buildAnnouncementText({ ...called, includePatientName }));
+    } finally {
+      callLock.current = false;
+      setCallPending(false);
+    }
   }
 
   return (
@@ -276,6 +281,7 @@ export default function PanelPanggilTtsPage() {
                             type="button"
                             variant="outline"
                             size="sm"
+                            disabled={item.queueStatus !== 'CALLED'}
                             onClick={() => markQueueDone(item.id)}
                           >
                             Masuk Poli
@@ -284,7 +290,8 @@ export default function PanelPanggilTtsPage() {
                             type="button"
                             variant="primary"
                             size="sm"
-                            onClick={() => handleCallPatient(item.id)}
+                            disabled={callPending}
+                            onClick={() => announceCall(() => callQueueItem(item.id))}
                           >
                             Panggil (TTS)
                           </Button>
@@ -311,15 +318,16 @@ export default function PanelPanggilTtsPage() {
                 onPageChange={setCurrentPage}
               />
 
-              {nextToCallInPoli && (
+              {canCallNext && (
                 <div className="tts-bottom-next-action">
                   <Button
                     type="button"
                     variant="primary"
                     size="md"
-                    onClick={() => handleCallPatient(nextToCallInPoli.id)}
+                    disabled={callPending}
+                    onClick={() => announceCall(() => callNextInPoli(selectedPoli.id))}
                   >
-                    Panggil Berikutnya ({nextToCallInPoli.queueCode})
+                    Panggil Berikutnya
                   </Button>
                 </div>
               )}
@@ -350,7 +358,8 @@ export default function PanelPanggilTtsPage() {
                   type="button"
                   variant="primary"
                   size="sm"
-                  onClick={() => handleCallPatient(activeItemForPoli.id)}
+                  disabled={callPending}
+                  onClick={() => announceCall(() => callQueueItem(activeItemForPoli.id))}
                 >
                   Panggil Ulang (TTS)
                 </Button>

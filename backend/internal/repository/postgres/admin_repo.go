@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rs-prima-backend/internal/domain"
@@ -24,6 +25,7 @@ type AdminUserDTO struct {
 	Role           domain.UserRole `json:"role"`
 	PolyclinicID   *int64          `json:"polyclinicId,omitempty"`
 	PolyclinicName string          `json:"polyclinicName,omitempty"`
+	CounterNumber  string          `json:"counterNumber,omitempty"`
 	IsActive       bool            `json:"isActive"`
 	LastLoginLabel string          `json:"lastLoginLabel"`
 	Password       string          `json:"password,omitempty"`
@@ -95,9 +97,20 @@ func NewAdminRepository(pool *pgxpool.Pool, hasher domain.PasswordHasher) *Admin
 
 // --- USERS ---
 
+var ErrCounterOccupied = errors.New("loket ini sudah ditugaskan ke petugas aktif lain")
+
+func counterAssignmentError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "idx_users_active_counter" {
+		return ErrCounterOccupied
+	}
+	return err
+}
+
 func (r *AdminRepository) ListUsers(ctx context.Context) ([]AdminUserDTO, error) {
 	const query = `
-		SELECT u.uid, u.username, COALESCE(u.email, ''), u.full_name, u.role, u.polyclinic_id, COALESCE(p.name, ''), u.is_active, u.created_at
+		SELECT u.uid, u.username, COALESCE(u.email, ''), u.full_name, u.role, u.polyclinic_id, COALESCE(p.name, ''), u.is_active, u.created_at,
+		       COALESCE(u.counter_number, '')
 		FROM users u
 		LEFT JOIN polyclinics p ON p.id = u.polyclinic_id AND p.is_deleted = FALSE
 		WHERE u.is_deleted = FALSE
@@ -113,15 +126,11 @@ func (r *AdminRepository) ListUsers(ctx context.Context) ([]AdminUserDTO, error)
 		var item AdminUserDTO
 		var role string
 		var createdAt time.Time
-		if err := rows.Scan(&item.ID, &item.Username, &item.Email, &item.FullName, &role, &item.PolyclinicID, &item.PolyclinicName, &item.IsActive, &createdAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Username, &item.Email, &item.FullName, &role, &item.PolyclinicID, &item.PolyclinicName, &item.IsActive, &createdAt, &item.CounterNumber); err != nil {
 			return nil, err
 		}
 		item.Role = domain.UserRole(role)
-		if item.Role == domain.RolePerawat && item.PolyclinicName != "" {
-			item.Subtitle = "Akses Poli: " + item.PolyclinicName
-		} else {
-			item.Subtitle = roleSubtitle(item.Role)
-		}
+		item.Subtitle = item.accessSubtitle()
 		item.LastLoginLabel = createdAt.Local().Format("02 Jan 2006")
 		res = append(res, item)
 	}
@@ -130,11 +139,10 @@ func (r *AdminRepository) ListUsers(ctx context.Context) ([]AdminUserDTO, error)
 
 func (r *AdminRepository) CreateUser(ctx context.Context, req AdminUserDTO) (*AdminUserDTO, error) {
 	username := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.Username), "@"))
-	rawPass := req.Password
-	if len(rawPass) < 8 {
-		rawPass = "Password123!"
+	if len(req.Password) < 8 || len(req.Password) > 72 {
+		return nil, fmt.Errorf("kata sandi harus antara 8 dan 72 byte")
 	}
-	hashed, err := r.hasher.Hash(rawPass)
+	hashed, err := r.hasher.Hash(req.Password)
 	if err != nil {
 		return nil, err
 	}
@@ -147,18 +155,25 @@ func (r *AdminRepository) CreateUser(ctx context.Context, req AdminUserDTO) (*Ad
 	if !role.IsValid() {
 		role = domain.RoleUser
 	}
+	req.Role = role
+	if err := req.validateCounterAssignment(); err != nil {
+		return nil, err
+	}
+	if role == domain.RolePetugasLoket && req.CounterNumber == "" {
+		req.CounterNumber = domain.CounterOne
+	}
 	var poliID *int64
 	if role == domain.RolePerawat && req.PolyclinicID != nil && *req.PolyclinicID > 0 {
 		poliID = req.PolyclinicID
 	}
 
 	const query = `
-		INSERT INTO users (uid, username, email, password, full_name, role, polyclinic_id, is_active)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO users (uid, username, email, password, full_name, role, polyclinic_id, is_active, counter_number)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''))
 		RETURNING created_at`
 	var createdAt time.Time
-	if err := r.pool.QueryRow(ctx, query, uid, username, emailPtr, hashed, strings.TrimSpace(req.FullName), string(role), poliID, req.IsActive).Scan(&createdAt); err != nil {
-		return nil, err
+	if err := r.pool.QueryRow(ctx, query, uid, username, emailPtr, hashed, strings.TrimSpace(req.FullName), string(role), poliID, req.IsActive, req.CounterNumber).Scan(&createdAt); err != nil {
+		return nil, counterAssignmentError(err)
 	}
 
 	req.ID = uid
@@ -166,16 +181,15 @@ func (r *AdminRepository) CreateUser(ctx context.Context, req AdminUserDTO) (*Ad
 	req.Role = role
 	req.PolyclinicID = poliID
 	req.Password = ""
-	if role == domain.RolePerawat && req.PolyclinicName != "" {
-		req.Subtitle = "Akses Poli: " + req.PolyclinicName
-	} else {
-		req.Subtitle = roleSubtitle(role)
-	}
+	req.Subtitle = req.accessSubtitle()
 	req.LastLoginLabel = createdAt.Local().Format("02 Jan 2006")
 	return &req, nil
 }
 
 func (r *AdminRepository) UpdateUser(ctx context.Context, uid string, req AdminUserDTO) (*AdminUserDTO, error) {
+	if err := req.validateCounterAssignment(); err != nil {
+		return nil, err
+	}
 	username := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.Username), "@"))
 	var emailPtr *string
 	if e := strings.ToLower(strings.TrimSpace(req.Email)); e != "" {
@@ -186,48 +200,90 @@ func (r *AdminRepository) UpdateUser(ctx context.Context, uid string, req AdminU
 		poliID = req.PolyclinicID
 	}
 
-	var createdAt time.Time
+	var passwordHash *string
 	if len(req.Password) >= 8 {
 		hashed, err := r.hasher.Hash(req.Password)
 		if err != nil {
 			return nil, err
 		}
-		const queryWithPass = `
-			UPDATE users
-			SET username = $1, email = $2, password = $3, full_name = $4, role = $5, polyclinic_id = $6, is_active = $7, updated_at = NOW()
-			WHERE uid = $8 AND is_deleted = FALSE
-			RETURNING created_at`
-		if err := r.pool.QueryRow(ctx, queryWithPass, username, emailPtr, hashed, strings.TrimSpace(req.FullName), string(req.Role), poliID, req.IsActive, uid).Scan(&createdAt); err != nil {
-			return nil, err
-		}
-	} else {
-		const query = `
-			UPDATE users
-			SET username = $1, email = $2, full_name = $3, role = $4, polyclinic_id = $5, is_active = $6, updated_at = NOW()
-			WHERE uid = $7 AND is_deleted = FALSE
-			RETURNING created_at`
-		if err := r.pool.QueryRow(ctx, query, username, emailPtr, strings.TrimSpace(req.FullName), string(req.Role), poliID, req.IsActive, uid).Scan(&createdAt); err != nil {
-			return nil, err
-		}
+		passwordHash = &hashed
+	}
+	const query = `
+		UPDATE users SET username = $1, email = $2, password = COALESCE($3, password), full_name = $4,
+		    role = $5::varchar, polyclinic_id = $6, is_active = $7, updated_at = NOW(),
+		    counter_number = CASE WHEN $5::varchar = 'PETUGAS_LOKET' THEN COALESCE(NULLIF($8, ''), counter_number, 'Loket 1') END
+		WHERE uid = $9 AND is_deleted = FALSE
+		RETURNING created_at, COALESCE(counter_number, '')`
+	var createdAt time.Time
+	if err := r.pool.QueryRow(ctx, query, username, emailPtr, passwordHash, strings.TrimSpace(req.FullName),
+		string(req.Role), poliID, req.IsActive, req.CounterNumber, uid).Scan(&createdAt, &req.CounterNumber); err != nil {
+		return nil, counterAssignmentError(err)
 	}
 	req.ID = uid
 	req.Username = username
 	req.PolyclinicID = poliID
 	req.Password = ""
-	if req.Role == domain.RolePerawat && req.PolyclinicName != "" {
-		req.Subtitle = "Akses Poli: " + req.PolyclinicName
-	} else {
-		req.Subtitle = roleSubtitle(req.Role)
-	}
+	req.Subtitle = req.accessSubtitle()
 	req.LastLoginLabel = createdAt.Local().Format("02 Jan 2006")
 	return &req, nil
 }
 
-func (r *AdminRepository) ToggleUserStatus(ctx context.Context, uid string) (bool, error) {
-	const query = `UPDATE users SET is_active = NOT is_active, updated_at = NOW() WHERE uid = $1 AND is_deleted = FALSE RETURNING is_active`
+func (u *AdminUserDTO) validateCounterAssignment() error {
+	if u.Role != domain.RolePetugasLoket {
+		u.CounterNumber = ""
+	} else if u.CounterNumber != "" && !domain.ValidCounterNumber(u.CounterNumber) {
+		return errors.New("petugas harus ditugaskan ke Loket 1 atau Loket 2")
+	}
+	return nil
+}
+
+func (u AdminUserDTO) accessSubtitle() string {
+	if u.Role == domain.RolePetugasLoket && u.CounterNumber != "" {
+		return u.CounterNumber
+	}
+	if u.Role == domain.RolePerawat && u.PolyclinicName != "" {
+		return "Akses Poli: " + u.PolyclinicName
+	}
+	return roleSubtitle(u.Role)
+}
+
+func (r *AdminRepository) UpdateOwnProfile(ctx context.Context, user *domain.AuthenticatedUser, fullName, email, password string, identity *domain.PatientIdentity) error {
+	var hash *string
+	if password != "" {
+		value, err := r.hasher.Hash(password)
+		if err != nil {
+			return err
+		}
+		hash = &value
+	}
+	if identity == nil {
+		return r.pool.QueryRow(ctx, `
+			UPDATE users SET full_name = $1, email = NULLIF($2, ''), password = COALESCE($3, password), updated_at = NOW()
+			WHERE uid = $4 AND is_active = TRUE AND is_deleted = FALSE
+			RETURNING full_name, email`, fullName, email, hash, user.UID).Scan(&user.FullName, &user.Email)
+	}
+	err := r.pool.QueryRow(ctx, `
+		UPDATE users SET full_name = $1, email = NULLIF($2, ''), password = COALESCE($3, password), updated_at = NOW(),
+		                 patient_nik = $5, patient_birth_date = $6::text::date, patient_gender = $7, patient_phone = $8, patient_address = $9
+		WHERE uid = $4 AND is_active = TRUE AND is_deleted = FALSE
+		RETURNING full_name, email`, fullName, email, hash, user.UID,
+		identity.NIK, identity.BirthDate, identity.Gender, identity.Phone, identity.Address).Scan(&user.FullName, &user.Email)
+	if err == nil {
+		user.PatientIdentity = identity
+	}
+	return err
+}
+
+func (r *AdminRepository) ToggleUserStatus(ctx context.Context, uid string) (bool, string, error) {
+	const query = `
+		UPDATE users SET is_active = NOT is_active, updated_at = NOW(),
+		    counter_number = CASE WHEN role = 'PETUGAS_LOKET' AND NOT is_active
+		                          THEN COALESCE(counter_number, 'Loket 1') ELSE counter_number END
+	WHERE uid = $1 AND is_deleted = FALSE RETURNING is_active, COALESCE(counter_number, '')`
 	var active bool
-	err := r.pool.QueryRow(ctx, query, uid).Scan(&active)
-	return active, err
+	var counter string
+	err := r.pool.QueryRow(ctx, query, uid).Scan(&active, &counter)
+	return active, counter, counterAssignmentError(err)
 }
 
 // --- PATIENTS ---
@@ -399,7 +455,7 @@ func (r *AdminRepository) CreateDoctor(ctx context.Context, req AdminDoctorDTO) 
 	var userID int64
 	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE LOWER(username) = $1 AND is_deleted = FALSE`, username).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		hashed, hashErr := r.hasher.Hash("Password123!")
+		hashed, hashErr := r.hasher.Hash(uuid.NewString())
 		if hashErr != nil {
 			return nil, hashErr
 		}
@@ -477,7 +533,7 @@ func (r *AdminRepository) ToggleDoctorStatus(ctx context.Context, uid string) (b
 
 // --- SCHEDULES & QUOTAS ---
 
-func (r *AdminRepository) ListSchedules(ctx context.Context) ([]AdminScheduleDTO, error) {
+func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) ([]AdminScheduleDTO, error) {
 	const query = `
 		SELECT s.uid, d.initials, d.full_name, d.specialization, p.name, p.room_number,
 		       TO_CHAR(s.practice_date, 'YYYY-MM-DD'),
@@ -491,8 +547,9 @@ func (r *AdminRepository) ListSchedules(ctx context.Context) ([]AdminScheduleDTO
 		LEFT JOIN schedule_quotas qu ON qu.schedule_id = s.id AND qu.patient_type = 'UMUM' AND qu.is_deleted = FALSE
 		LEFT JOIN schedule_quotas qv ON qv.schedule_id = s.id AND qv.patient_type = 'VIP' AND qv.is_deleted = FALSE
 		WHERE s.is_deleted = FALSE
+		  AND (NOT $1 OR (s.is_active AND d.is_active AND p.is_active AND NOT d.is_deleted AND NOT p.is_deleted))
 		ORDER BY s.id DESC`
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, bookableOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -517,6 +574,31 @@ func (r *AdminRepository) ListSchedules(ctx context.Context) ([]AdminScheduleDTO
 }
 
 func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleDTO) (*AdminScheduleDTO, error) {
+	date, err := bookingDate(req.PracticeDate)
+	if err != nil {
+		return nil, fmt.Errorf("tanggal praktik tidak valid")
+	}
+	items, err := r.createSchedules(ctx, req, []string{date})
+	if err != nil {
+		return nil, err
+	}
+	return &items[0], nil
+}
+
+func (r *AdminRepository) CreateScheduleRange(ctx context.Context, req AdminScheduleDTO, endDate string) ([]AdminScheduleDTO, error) {
+	start, startErr := time.Parse(time.DateOnly, strings.TrimSpace(req.PracticeDate))
+	end, endErr := time.Parse(time.DateOnly, strings.TrimSpace(endDate))
+	if startErr != nil || endErr != nil || end.Before(start) || end.After(start.AddDate(0, 0, 6)) {
+		return nil, fmt.Errorf("periode jadwal harus antara satu dan tujuh hari")
+	}
+	dates := make([]string, 0, 7)
+	for date := start; !date.After(end); date = date.AddDate(0, 0, 1) {
+		dates = append(dates, date.Format(time.DateOnly))
+	}
+	return r.createSchedules(ctx, req, dates)
+}
+
+func (r *AdminRepository) createSchedules(ctx context.Context, req AdminScheduleDTO, dates []string) ([]AdminScheduleDTO, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -525,7 +607,7 @@ func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleD
 
 	var doctorID, poliID int64
 	var doctorActive bool
-	if err := tx.QueryRow(ctx, `SELECT id, COALESCE(polyclinic_id, 0), is_active FROM doctors WHERE UPPER(initials) = UPPER($1) AND is_deleted = FALSE LIMIT 1`, strings.TrimSpace(req.DoctorInitials)).Scan(&doctorID, &poliID, &doctorActive); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id, COALESCE(polyclinic_id, 0), is_active FROM doctors WHERE UPPER(initials) = UPPER($1) AND is_deleted = FALSE LIMIT 1 FOR UPDATE`, strings.TrimSpace(req.DoctorInitials)).Scan(&doctorID, &poliID, &doctorActive); err != nil {
 		return nil, fmt.Errorf("dokter tidak ditemukan: %w", err)
 	}
 	if !doctorActive {
@@ -549,8 +631,29 @@ func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleD
 	}
 
 	startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
-	practiceDate := normalizeDate(req.PracticeDate)
+	var umumCatID, vipCatID int64
+	if err := tx.QueryRow(ctx, `
+		SELECT umum.id, vip.id FROM patient_categories umum CROSS JOIN patient_categories vip
+		WHERE umum.code = 'UMUM' AND vip.code = 'VIP' AND NOT umum.is_deleted AND NOT vip.is_deleted`,
+	).Scan(&umumCatID, &vipCatID); err != nil {
+		return nil, fmt.Errorf("kategori kuota praktik belum tersedia: %w", err)
+	}
+	items := make([]AdminScheduleDTO, 0, len(dates))
+	for _, date := range dates {
+		item := req
+		item.PracticeDate = date
+		if err := insertScheduleWithQuotas(ctx, tx, &item, doctorID, poliID, umumCatID, vipCatID, startHM, endHM); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
+func checkScheduleSlot(ctx context.Context, tx pgx.Tx, doctorID int64, date, startHM, excludedUID string) error {
 	var duplicateExists bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS(
@@ -558,27 +661,32 @@ func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleD
 			WHERE doctor_id = $1
 			  AND practice_date = $2::date
 			  AND start_time = $3::time
+			  AND uid <> $4
 			  AND is_deleted = FALSE
-		)`, doctorID, practiceDate, startHM).Scan(&duplicateExists); err != nil {
-		return nil, err
+		)`, doctorID, date, startHM, excludedUID).Scan(&duplicateExists); err != nil {
+		return err
 	}
 	if duplicateExists {
-		return nil, fmt.Errorf("jadwal dokter pada tanggal %s dan sesi %s sudah ada", practiceDate, req.SessionName)
+		return fmt.Errorf("jadwal dokter pada tanggal %s dan sesi %s sudah ada", date, inferSessionName(startHM))
 	}
+	return nil
+}
 
+func insertScheduleWithQuotas(ctx context.Context, tx pgx.Tx, req *AdminScheduleDTO, doctorID, poliID, umumCatID, vipCatID int64, startHM, endHM string) error {
+	if err := checkScheduleSlot(ctx, tx, doctorID, req.PracticeDate, startHM, ""); err != nil {
+		return err
+	}
 	uid := uuid.NewString()
 	var scheduleID int64
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO schedules (uid, doctor_id, polyclinic_id, practice_date, start_time, end_time, is_active)
 		VALUES ($1, $2, $3, $4::date, $5::time, $6::time, $7)
 		RETURNING id`,
-		uid, doctorID, poliID, practiceDate, startHM, endHM, req.IsActive,
+		uid, doctorID, poliID, req.PracticeDate, startHM, endHM, req.IsActive,
 	).Scan(&scheduleID); err != nil {
-		return nil, err
+		return err
 	}
 
-	umumCatID, _ := r.getCategoryID(ctx, "UMUM")
-	vipCatID, _ := r.getCategoryID(ctx, "VIP")
 	umumRem := max(0, req.UMUMTotal-req.UMUMBooked)
 	vipRem := max(0, req.VIPTotal-req.VIPBooked)
 
@@ -589,19 +697,20 @@ func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleD
 		uuid.NewString(), scheduleID, umumCatID, req.UMUMTotal, req.UMUMBooked, umumRem, req.IsActive,
 		uuid.NewString(), vipCatID, req.VIPTotal, req.VIPBooked, vipRem,
 	); err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return err
 	}
 
 	req.ID = uid
-	req.PracticeDate = practiceDate
-	return &req, nil
+	req.TimeRange = fmt.Sprintf("%s - %s WIB", startHM, endHM)
+	req.SessionName = inferSessionName(startHM)
+	return nil
 }
 
 func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req AdminScheduleDTO) (*AdminScheduleDTO, error) {
+	practiceDate, err := bookingDate(req.PracticeDate)
+	if err != nil {
+		return nil, fmt.Errorf("tanggal praktik tidak valid")
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -609,7 +718,16 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 	defer tx.Rollback(ctx)
 
 	startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
-	practiceDate := normalizeDate(req.PracticeDate)
+	var doctorID int64
+	if err := tx.QueryRow(ctx, `
+		SELECT d.id FROM schedules s JOIN doctors d ON d.id = s.doctor_id
+		WHERE s.uid = $1 AND s.is_deleted = FALSE FOR UPDATE OF d`, uid,
+	).Scan(&doctorID); err != nil {
+		return nil, err
+	}
+	if err := checkScheduleSlot(ctx, tx, doctorID, practiceDate, startHM, uid); err != nil {
+		return nil, err
+	}
 	var scheduleID int64
 	if err := tx.QueryRow(ctx, `
 		UPDATE schedules
@@ -638,6 +756,8 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 	}
 	req.ID = uid
 	req.PracticeDate = practiceDate
+	req.TimeRange = fmt.Sprintf("%s - %s WIB", startHM, endHM)
+	req.SessionName = inferSessionName(startHM)
 	return &req, nil
 }
 

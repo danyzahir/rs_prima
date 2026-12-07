@@ -7,9 +7,14 @@ import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/Admin
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterScheduleRecord } from '@/features/admin/types/admin.types';
 import type { SessionName } from '@/features/queue/types/queue.types';
-import { toDisplayDate, toInputDate } from '@/features/queue/utils/patientValidation';
+import { addDaysToInputDate, toDisplayDate, toInputDate, todayInJakarta } from '@/features/queue/utils/patientValidation';
 
 const PAGE_SIZE = 10;
+const PRACTICE_HOURS: Record<SessionName, string> = {
+  PAGI: '08:00 - 12:00',
+  SIANG: '13:00 - 16:00',
+  SORE: '16:30 - 20:00',
+};
 
 export default function AdminJadwalPage() {
   const { schedules, polyclinics, doctors, saveSchedule, toggleScheduleStatus, releaseVipQuota } =
@@ -29,17 +34,19 @@ export default function AdminJadwalPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MasterScheduleRecord | null>(null);
+  const [endDate, setEndDate] = useState('');
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     doctorInitials: 'BS',
     doctorName: 'dr. Budi Santoso',
     specialization: 'Penyakit Dalam',
     polyclinicName: 'Penyakit Dalam',
     roomShort: 'R.101',
-    practiceDate: '25/11/2026',
+    practiceDate: todayInJakarta(),
     sessionName: 'PAGI' as SessionName,
-    timeRange: '08:00–12:00',
-    umumTotal: 25,
-    vipTotal: 10,
+    timeRange: PRACTICE_HOURS.PAGI,
+    umumTotal: '25',
+    vipTotal: '10',
   });
 
   const filtered = useMemo(() => {
@@ -64,6 +71,8 @@ export default function AdminJadwalPage() {
   const remUmum = schedules.reduce((acc, s) => acc + Math.max(0, s.umumTotal - s.umumBooked), 0);
   const totalVip = schedules.reduce((acc, s) => acc + s.vipTotal, 0);
   const remVip = schedules.reduce((acc, s) => acc + Math.max(0, s.vipTotal - s.vipBooked), 0);
+  const today = todayInJakarta();
+  const todayCount = schedules.filter((s) => s.isActive && toInputDate(s.practiceDate) === today).length;
 
   const poliOptions = useMemo(
     () => Array.from(new Set(schedules.map((s) => s.polyclinicName))),
@@ -77,6 +86,7 @@ export default function AdminJadwalPage() {
 
   function openAdd() {
     setEditing(null);
+    setEndDate('');
     const firstDoc = activeDoctors[0];
     setForm({
       doctorInitials: firstDoc?.initials || '',
@@ -84,11 +94,11 @@ export default function AdminJadwalPage() {
       specialization: firstDoc?.specialization || '',
       polyclinicName: firstDoc?.polyclinicName || polyclinics.find((p) => p.isActive)?.name || '',
       roomShort: firstDoc?.roomNumber || '',
-      practiceDate: '25/11/2026',
+      practiceDate: todayInJakarta(),
       sessionName: 'PAGI',
-      timeRange: '08:00–12:00',
-      umumTotal: 25,
-      vipTotal: 10,
+      timeRange: PRACTICE_HOURS.PAGI,
+      umumTotal: '25',
+      vipTotal: '10',
     });
     setModalOpen(true);
   }
@@ -101,18 +111,20 @@ export default function AdminJadwalPage() {
       specialization: sch.specialization,
       polyclinicName: sch.polyclinicName,
       roomShort: sch.roomShort,
-      practiceDate: sch.practiceDate,
+      practiceDate: toInputDate(sch.practiceDate),
       sessionName: sch.sessionName,
       timeRange: sch.timeRange,
-      umumTotal: sch.umumTotal,
-      vipTotal: sch.vipTotal,
+      umumTotal: String(sch.umumTotal),
+      vipTotal: String(sch.vipTotal),
     });
     setModalOpen(true);
   }
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    saveSchedule({
+    if (saving || !form.doctorInitials || !form.practiceDate || form.umumTotal === '' || form.vipTotal === '') return;
+    setSaving(true);
+    const saved = await saveSchedule({
       id: editing?.id,
       doctorInitials: form.doctorInitials,
       doctorName: form.doctorName,
@@ -123,19 +135,20 @@ export default function AdminJadwalPage() {
       sessionName: form.sessionName,
       timeRange: form.timeRange,
       umumBooked: editing?.umumBooked || 0,
-      umumTotal: Number(form.umumTotal) || 20,
+      umumTotal: Number(form.umumTotal),
       vipBooked: editing?.vipBooked || 0,
-      vipTotal: Number(form.vipTotal) || 8,
+      vipTotal: Number(form.vipTotal),
       isActive: editing ? editing.isActive : true,
-    });
-    setModalOpen(false);
+    }, editing ? undefined : endDate);
+    setSaving(false);
+    if (saved) setModalOpen(false);
   }
 
   return (
     <div className="admin-page">
       <AdminKpiStrip
         kpis={[
-          { label: 'Sesi Praktik Hari Ini', value: `${schedules.length} Sesi`, hint: '25 Nov 2026', tone: 'default' },
+          { label: 'Sesi Praktik Hari Ini', value: `${todayCount} Sesi`, hint: toDisplayDate(today), tone: 'default' },
           { label: 'Total Kuota UMUM', value: `${totalUmum} Slot`, hint: `Sisa ${remUmum} slot`, tone: 'teal' },
           { label: 'Total Kuota VIP', value: `${totalVip} Slot`, hint: `Sisa ${remVip} slot`, tone: 'amber' },
         ]}
@@ -314,7 +327,7 @@ export default function AdminJadwalPage() {
                         doctorInitials: doc.initials,
                         doctorName: doc.fullName,
                         specialization: doc.specialization,
-                        polyclinicName: doc.polyclinicName.replace('Poliklinik ', ''),
+                        polyclinicName: doc.polyclinicName,
                         roomShort: doc.roomNumber,
                       });
                     }
@@ -338,7 +351,10 @@ export default function AdminJadwalPage() {
                   <select
                     id="sch-ses"
                     value={form.sessionName}
-                    onChange={(e) => setForm({ ...form, sessionName: e.target.value as SessionName })}
+                    onChange={(e) => {
+                      const sessionName = e.target.value as SessionName;
+                      setForm({ ...form, sessionName, timeRange: PRACTICE_HOURS[sessionName] });
+                    }}
                     className="dash-input"
                   >
                     <option value="PAGI">PAGI (08:00–12:00)</option>
@@ -347,26 +363,49 @@ export default function AdminJadwalPage() {
                   </select>
                 </div>
                 <div className="dash-field">
-                  <label htmlFor="sch-date">Tanggal Praktik</label>
+                  <label htmlFor="sch-date">{editing ? 'Tanggal Praktik' : 'Tanggal Mulai'}</label>
                   <input
                     id="sch-date"
                     type="date"
-                    value={toInputDate(form.practiceDate)}
-                    onChange={(e) => setForm({ ...form, practiceDate: toDisplayDate(e.target.value) })}
+                    value={form.practiceDate}
+                    onChange={(e) => {
+                      const practiceDate = e.target.value;
+                      setForm({ ...form, practiceDate });
+                      if (!practiceDate || endDate < practiceDate || endDate > addDaysToInputDate(practiceDate, 6)) setEndDate('');
+                    }}
+                    required
                     className="dash-input"
                   />
                 </div>
               </div>
+              {!editing && (
+                <div className="dash-field">
+                  <label htmlFor="sch-end">Tanggal Akhir (opsional)</label>
+                  <input
+                    id="sch-end"
+                    type="date"
+                    min={form.practiceDate}
+                    max={form.practiceDate ? addDaysToInputDate(form.practiceDate, 6) : undefined}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    aria-describedby="sch-end-hint"
+                    disabled={!form.practiceDate}
+                    className="dash-input"
+                  />
+                  <small id="sch-end-hint">Isi untuk membuat jadwal dengan sesi dan kuota yang sama setiap hari selama maksimal 7 hari.</small>
+                </div>
+              )}
               <div className="bk-fields-2">
                 <div className="dash-field">
                   <label htmlFor="sch-umum">Total Kuota UMUM</label>
                   <input
                     id="sch-umum"
                     type="number"
-                    min={1}
+                    min={0}
                     max={100}
                     value={form.umumTotal}
-                    onChange={(e) => setForm({ ...form, umumTotal: Number(e.target.value) })}
+                    onChange={(e) => setForm({ ...form, umumTotal: e.target.value })}
+                    required
                     className="dash-input"
                   />
                 </div>
@@ -375,20 +414,21 @@ export default function AdminJadwalPage() {
                   <input
                     id="sch-vip"
                     type="number"
-                    min={1}
+                    min={0}
                     max={50}
                     value={form.vipTotal}
-                    onChange={(e) => setForm({ ...form, vipTotal: Number(e.target.value) })}
+                    onChange={(e) => setForm({ ...form, vipTotal: e.target.value })}
+                    required
                     className="dash-input"
                   />
                 </div>
               </div>
               <div className="modal-actions">
-                <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setModalOpen(false)}>
                   Batal
                 </Button>
-                <Button type="submit" variant="primary" size="sm">
-                  Simpan Jadwal
+                <Button type="submit" variant="primary" size="sm" disabled={saving || !form.doctorInitials}>
+                  {saving ? 'Menyimpan…' : 'Simpan Jadwal'}
                 </Button>
               </div>
             </form>

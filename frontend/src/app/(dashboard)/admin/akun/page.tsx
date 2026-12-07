@@ -7,9 +7,10 @@ import { usePageSearchListener } from '@/lib/usePageSearch';
 import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/AdminFilterToolbar';
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterUserAccountRecord } from '@/features/admin/types/admin.types';
-import type { UserRole } from '@/features/auth/types/auth.types';
+import type { CounterNumber, UserRole } from '@/features/auth/types/auth.types';
 
 const PAGE_SIZE = 10;
+const COUNTERS = ['Loket 1', 'Loket 2'] as const;
 
 export default function AdminAkunPage() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function AdminAkunPage() {
   );
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [editing, setEditing] = useState<MasterUserAccountRecord | null>(null);
   const [form, setForm] = useState({
@@ -38,6 +40,7 @@ export default function AdminAkunPage() {
     subtitle: '',
     role: 'PERAWAT' as UserRole,
     polyclinicId: polyclinics[0]?.id || 1,
+    counterNumber: '' as CounterNumber | '',
     isActive: true,
   });
 
@@ -62,6 +65,10 @@ export default function AdminAkunPage() {
 
   const staffCount = users.filter((u) => u.role !== 'USER').length;
   const nurseCount = users.filter((u) => u.role === 'PERAWAT').length;
+  const assignedStaff = users.filter((u) => u.isActive && u.role === 'PETUGAS_LOKET' && u.counterNumber);
+  const occupiedCounters = new Set(assignedStaff.filter((u) => u.id !== editing?.id).map((u) => u.counterNumber));
+  const freeCounter = COUNTERS.find((counter) => !assignedStaff.some((u) => u.counterNumber === counter)) ?? '';
+  const selectedCounter = form.isActive && form.counterNumber && occupiedCounters.has(form.counterNumber) ? '' : form.counterNumber;
 
   function openAdd() {
     setEditing(null);
@@ -74,6 +81,7 @@ export default function AdminAkunPage() {
       subtitle: '',
       role: 'PERAWAT',
       polyclinicId: polyclinics[0]?.id || 1,
+      counterNumber: freeCounter,
       isActive: true,
     });
     setModalOpen(true);
@@ -90,13 +98,15 @@ export default function AdminAkunPage() {
       subtitle: u.subtitle,
       role: u.role,
       polyclinicId: u.polyclinicId || polyclinics[0]?.id || 1,
+      counterNumber: u.counterNumber ?? freeCounter,
       isActive: u.isActive,
     });
     setModalOpen(true);
   }
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setFormError(null);
     if (!form.username.trim() || !form.fullName.trim()) {
       setFormError('Username dan Nama Lengkap wajib diisi.');
@@ -110,6 +120,10 @@ export default function AdminAkunPage() {
       setFormError('Kata sandi baru minimal 8 karakter.');
       return;
     }
+    if (form.role === 'PETUGAS_LOKET' && !selectedCounter) {
+      setFormError('Pilih loket yang masih tersedia.');
+      return;
+    }
     const assignedPoli = polyclinics.find((p) => p.id === form.polyclinicId);
     const computedSubtitle =
       form.role === 'PERAWAT' && assignedPoli
@@ -118,12 +132,13 @@ export default function AdminAkunPage() {
           (form.role === 'ADMIN'
             ? '1:1 admins • MASTER_DATA_ONLY'
             : form.role === 'PETUGAS_LOKET'
-              ? 'Loket Pendaftaran'
+              ? form.counterNumber
               : form.role === 'DOKTER'
                 ? 'Terhubung 1:1 doctors'
                 : 'Akun Pasien Mobile');
 
-    saveUser({
+    setSaving(true);
+    const saved = await saveUser({
       id: editing?.id,
       username: form.username.trim().startsWith('@')
         ? form.username.trim()
@@ -135,10 +150,12 @@ export default function AdminAkunPage() {
       role: form.role,
       polyclinicId: form.role === 'PERAWAT' ? assignedPoli?.id : undefined,
       polyclinicName: form.role === 'PERAWAT' ? assignedPoli?.name : undefined,
+      counterNumber: form.role === 'PETUGAS_LOKET' && selectedCounter ? selectedCounter : undefined,
       isActive: form.isActive,
       lastLoginLabel: editing?.lastLoginLabel || 'Baru dibuat',
     });
-    setModalOpen(false);
+    setSaving(false);
+    if (saved) setModalOpen(false);
   }
 
   function getRoleBadgeTone(role: UserRole): 'teal' | 'blue' | 'slate' | 'amber' {
@@ -201,12 +218,12 @@ export default function AdminAkunPage() {
         onExportCsv={() =>
           downloadCsv(
             'master_akun_pengguna_rs_Prima.csv',
-            ['Username', 'Nama Lengkap', 'Role', 'Poliklinik Tugas', 'Status', 'Login Terakhir'],
+            ['Username', 'Nama Lengkap', 'Role', 'Penugasan', 'Status', 'Login Terakhir'],
             filtered.map((u) => [
               u.username,
               u.fullName,
               u.role,
-              u.polyclinicName || '-',
+              u.counterNumber || u.polyclinicName || '-',
               u.isActive ? 'Aktif' : 'Nonaktif',
               u.lastLoginLabel,
             ]),
@@ -354,6 +371,21 @@ export default function AdminAkunPage() {
                 </div>
               )}
 
+              {form.role === 'PETUGAS_LOKET' && (
+                <div className="dash-field">
+                  <label htmlFor="usr-counter">Loket Penugasan</label>
+                  <select id="usr-counter" value={selectedCounter} required
+                    onChange={(e) => setForm({ ...form, counterNumber: e.target.value as CounterNumber | '' })}
+                    className="dash-input is-highlight">
+                    <option value="" disabled>{form.isActive && occupiedCounters.size === COUNTERS.length ? 'Kedua loket sudah terisi' : 'Pilih loket'}</option>
+                    {COUNTERS.map((counter) => {
+                      const occupied = form.isActive && occupiedCounters.has(counter);
+                      return <option key={counter} value={counter} disabled={occupied}>{counter}{occupied && ' (sudah dipakai)'}</option>;
+                    })}
+                  </select>
+                </div>
+              )}
+
               <div className="dash-field">
                 <label htmlFor="usr-name">Nama Lengkap *</label>
                 <input
@@ -398,11 +430,11 @@ export default function AdminAkunPage() {
               />
 
               <div className="modal-actions">
-                <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setModalOpen(false)}>
                   Batal
                 </Button>
-                <Button type="submit" variant="primary" size="sm">
-                  Simpan Akun
+                <Button type="submit" variant="primary" size="sm" disabled={saving || (form.role === 'PETUGAS_LOKET' && !selectedCounter)}>
+                  {saving ? 'Menyimpan…' : 'Simpan Akun'}
                 </Button>
               </div>
             </form>

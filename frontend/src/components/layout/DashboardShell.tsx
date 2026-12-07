@@ -6,11 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { AuthenticatedUser } from '@/features/auth/types/auth.types';
 import { useToast } from '@/components/ui';
 import { emitPageSearch } from '@/lib/usePageSearch';
-import {
-  clearOperationalSession,
-  getOperationalSession,
-  SESSION_CHANGE_EVENT,
-} from '@/features/auth/utils/sessionStorage';
+import { clearOperationalSession } from '@/features/auth/utils/sessionStorage';
+import { apiRequest } from '@/lib/apiClient';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 
 interface NavItem {
@@ -75,39 +72,6 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
-function getSsrSafeSession(pathname: string): AuthenticatedUser {
-  if (pathname.startsWith('/admin')) {
-    return {
-      uid: 'demo-admin-01',
-      username: 'admin.utama',
-      email: 'admin.utama@rsprima.id',
-      fullName: 'Admin Utama RS',
-      role: 'ADMIN',
-      isActive: true,
-    };
-  }
-  if (pathname.startsWith('/antrean')) {
-    return {
-      uid: 'demo-perawat-1',
-      username: 'perawat.dalam',
-      email: 'perawat.dalam@rsprima.id',
-      fullName: 'Ns. Rina Kartika, S.Kep',
-      role: 'PERAWAT',
-      isActive: true,
-      polyclinicId: 1,
-      polyclinicName: 'Poliklinik Penyakit Dalam',
-    };
-  }
-  return {
-    uid: 'demo-loket-01',
-    username: 'admin.loket',
-    email: 'admin.loket@rsprima.id',
-    fullName: 'Siti Nurhaliza',
-    role: 'PETUGAS_LOKET',
-    isActive: true,
-  };
-}
-
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'RS';
@@ -131,11 +95,12 @@ const SEARCH_PLACEHOLDERS: Record<string, string> = {
   '/profile': 'Profil pengguna...',
 };
 
-export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const DashboardShell: React.FC<{ children: React.ReactNode; session: AuthenticatedUser }> = ({ children, session }) => {
   const pathname = usePathname();
   const router = useRouter();
   const { pendingCheckInBadgeCount, readyTtsBadgeCount } = useQueueStore();
   const {
+    showToast,
     notifications,
     unreadCount,
     markAsRead,
@@ -143,47 +108,20 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
     archiveNotification,
   } = useToast();
   const [notifTab, setNotifTab] = useState<'inbox' | 'general'>('inbox');
-  const [session, setSession] = useState<AuthenticatedUser>(() => getSsrSafeSession(pathname));
-  const [mounted, setMounted] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [topSearch, setTopSearch] = useState('');
   const headerRef = useRef<HTMLDivElement>(null);
-  const loggingOutRef = useRef(false);
-
-  useEffect(() => {
-    const sync = () => {
-      if (loggingOutRef.current) return;
-      setSession(getOperationalSession());
-    };
-    sync();
-    setMounted(true);
-    window.addEventListener(SESSION_CHANGE_EVENT, sync);
-    return () => window.removeEventListener(SESSION_CHANGE_EVENT, sync);
-  }, []);
-
   const isAdmin = session.role === 'ADMIN';
   const isPerawat = session.role === 'PERAWAT';
+  const isDoctor = session.role === 'DOKTER';
 
-  // Strict RBAC route guard (runs only after client sessionStorage hydration):
   useEffect(() => {
     setTopSearch('');
     emitPageSearch('');
   }, [pathname]);
-
-  useEffect(() => {
-    if (!mounted || loggingOutRef.current) return;
-    if (pathname.startsWith('/profile')) return;
-    if (isAdmin && !pathname.startsWith('/admin')) {
-      router.replace('/admin/dokter');
-    } else if (isPerawat && !pathname.startsWith('/antrean')) {
-      router.replace('/antrean/tts');
-    } else if (!isAdmin && !isPerawat && !pathname.startsWith('/loket')) {
-      router.replace('/loket/booking');
-    }
-  }, [mounted, isAdmin, isPerawat, pathname, router]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -197,12 +135,12 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const roleBadgeText = isAdmin ? 'ADMIN' : isPerawat ? 'PERAWAT' : 'PETUGAS_LOKET';
+  const roleBadgeText = session.role;
   const roleSubtitle = isAdmin
     ? 'Akses: Master Data RS (ADM-01)'
     : isPerawat
       ? `Poliklinik: ${session.polyclinicName || 'Sesuai Penugasan'}`
-      : 'Akses: Modul Loket Pendaftaran';
+      : isDoctor ? 'Akses: Display Antrean' : `Akses: ${session.counterNumber ?? 'Loket Pendaftaran'}`;
 
   const currentHeader = PAGE_TITLES[pathname] || {
     title: 'Dashboard Operasional',
@@ -400,17 +338,21 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   }
 
-  function handleLogout() {
-    loggingOutRef.current = true;
-    clearOperationalSession();
-    router.replace('/login');
+  async function handleLogout() {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+      clearOperationalSession();
+      router.replace('/login');
+    } catch {
+      showToast('Gagal keluar. Coba lagi saat koneksi tersedia.', { tone: 'warning' });
+    }
   }
 
   const quickSearchHref = isAdmin
     ? '/admin/dokter'
     : isPerawat
       ? '/antrean/tts'
-      : '/loket/checkin';
+      : isDoctor ? '/antrean/tv' : '/loket/checkin';
 
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-[#f5f7f8] min-[1024px]:grid-cols-[264px_1fr]">
@@ -478,7 +420,8 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
           <nav aria-label="Menu Dashboard RS Prima">
             {isAdmin && renderNavGroup('MASTER DATA', adminItems)}
             {isPerawat && renderNavGroup('ANTREAN & SPEAKER', antreanItems)}
-            {!isAdmin && !isPerawat && renderNavGroup('LOKET PENDAFTARAN', loketItems)}
+            {isDoctor && renderNavGroup('ANTREAN', antreanItems.filter((item) => item.href === '/antrean/tv'))}
+            {session.role === 'PETUGAS_LOKET' && renderNavGroup('LOKET PENDAFTARAN', loketItems)}
           </nav>
         </div>
       </aside>
@@ -744,7 +687,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode }> = ({ childr
                     ? 'Akses khusus pengelolaan Master Data RS (Dokter, Poli, Jadwal, Pasien, Akun).'
                     : isPerawat
                       ? 'Akses dibatasi pada modul Antrean & Speaker sesuai poliklinik.'
-                      : 'Akses dibatasi pada modul Booking & Check-In Loket.'}
+                      : isDoctor ? 'Akses tampilan antrean.' : 'Akses dibatasi pada modul Booking & Check-In Loket.'}
                 </p>
               </div>
             )}

@@ -1,4 +1,4 @@
-import type { UserRole } from '@/features/auth/types/auth.types';
+import type { CounterNumber, UserRole } from '@/features/auth/types/auth.types';
 import type { PatientCategoryType, SessionName } from '@/features/queue/types/queue.types';
 
 export interface MasterDoctorRecord {
@@ -61,6 +61,7 @@ export interface MasterUserAccountRecord {
   role: UserRole;
   polyclinicId?: number;
   polyclinicName?: string;
+  counterNumber?: CounterNumber;
   isActive: boolean;
   lastLoginLabel: string;
 }
