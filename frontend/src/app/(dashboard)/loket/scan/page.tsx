@@ -3,22 +3,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertBanner, Button, Card, StatusBadge } from '@/components/ui';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
-import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
+import jsQR from 'jsqr';
+import type { BookingQueueRecord, CheckInPatientInput } from '@/features/queue/types/queue.types';
+import { CheckInPatientModal } from '@/features/queue/components/CheckInPatientModal';
 import { usePageSearchListener } from '@/lib/usePageSearch';
 
-interface BarcodeDetectorLike {
-  detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
-}
-
 export default function LoketScanQrPage() {
-  const { bookings, checkInBooking } = useQueueStore();
+  const { bookings, operatorCounter, checkInBooking, refreshBookings } = useQueueStore();
 
   const [codeInput, setCodeInput] = useState('');
   const [scannedCode, setScannedCode] = useState('');
-  const [autoCheckIn, setAutoCheckIn] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [identityTarget, setIdentityTarget] = useState<BookingQueueRecord | null>(null);
+  const checkInPending = useRef(false);
+  const lookupPending = useRef(false);
+  const lastCameraCode = useRef('');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [recentScans, setRecentScans] = useState<Array<{ code: string; name: string; time: string }>>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -28,24 +30,51 @@ export default function LoketScanQrPage() {
   usePageSearchListener(
     useCallback((q) => {
       setCodeInput(q);
-      if (q.trim()) setScannedCode(q.trim());
     }, []),
   );
 
-  const matchedBooking: BookingQueueRecord | null = useMemo(() => {
-    const clean = scannedCode.trim().toLowerCase();
+  const findBooking = useCallback((code: string, entries = bookings) => {
+    const clean = code.trim().toLowerCase();
     if (!clean) return null;
-    return (
-      bookings.find(
-        (b) =>
-          b.bookingCode.toLowerCase() === clean ||
-          b.queueCode.toLowerCase() === clean ||
-          b.id.toLowerCase() === clean,
-      ) || null
-    );
-  }, [bookings, scannedCode]);
+    const exact = entries.find((b) => b.bookingCode.toLowerCase() === clean || b.id.toLowerCase() === clean);
+    if (exact) return exact;
+    const matches = entries.filter((b) => b.queueCode.toLowerCase() === clean && b.bookingStatus === 'BOOKED');
+    return matches.length === 1 ? matches[0] : null;
+  }, [bookings]);
+
+  const matchedBooking = useMemo(() => findBooking(scannedCode), [findBooking, scannedCode]);
+  const wrongCounter = Boolean(operatorCounter && matchedBooking?.counterNumber && matchedBooking.counterNumber !== operatorCounter);
+
+  const confirmCheckIn = useCallback(async (booking: BookingQueueRecord, options: { patient?: CheckInPatientInput; scannedCode?: string } = {}) => {
+    if (checkInPending.current) return false;
+    if (booking.identityPending && !options.patient && !options.scannedCode) {
+      setIdentityTarget(booking);
+      setStatusNotice(null);
+      return false;
+    }
+    checkInPending.current = true;
+    setCheckingIn(true);
+    setStatusNotice({ type: 'info', text: 'Memproses check-in…' });
+    const saved = await checkInBooking(booking.id, operatorCounter ?? booking.counterNumber, options);
+    checkInPending.current = false;
+    setCheckingIn(false);
+    if (!saved) {
+      setStatusNotice({ type: 'error', text: 'Check-in gagal. Periksa daftar antrean sebelum mencoba lagi.' });
+      return false;
+    }
+    setStatusNotice(null);
+    setRecentScans((prev) => [{
+      code: booking.queueCode,
+      name: booking.patientName,
+      time: new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }),
+    }, ...prev.slice(0, 5)]);
+    setCodeInput('');
+    inputRef.current?.focus();
+    return true;
+  }, [checkInBooking, operatorCounter]);
 
   const stopCamera = useCallback(() => {
+    lastCameraCode.current = '';
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -62,27 +91,36 @@ export default function LoketScanQrPage() {
     };
   }, [stopCamera]);
 
-  const processScannedValue = useCallback(
-    (rawValue: string) => {
+  const processBookingCode = useCallback(
+    async (rawValue: string, fromCamera = false) => {
       const clean = rawValue.trim();
-      if (!clean) return;
+      if (!clean || identityTarget || checkInPending.current || lookupPending.current) return;
       setCodeInput(clean);
-      setScannedCode(clean);
+      setScannedCode('');
 
-      const found = bookings.find(
-        (b) =>
-          b.bookingCode.toLowerCase() === clean.toLowerCase() ||
-          b.queueCode.toLowerCase() === clean.toLowerCase() ||
-          b.id.toLowerCase() === clean.toLowerCase(),
-      );
+      lookupPending.current = true;
+      setStatusNotice({ type: 'info', text: 'Memeriksa tiket…' });
+      const entries = await refreshBookings();
+      lookupPending.current = false;
+      if (!entries) {
+        setScannedCode('');
+        setStatusNotice({ type: 'error', text: 'Tiket belum dapat diperiksa. Periksa koneksi lalu coba lagi.' });
+        return;
+      }
+      const found = fromCamera
+        ? entries.find((booking) => booking.bookingCode === clean)
+        : findBooking(clean, entries);
 
       if (!found) {
         setStatusNotice({
           type: 'error',
-          text: `Kode "${clean}" tidak ditemukan di daftar booking aktif.`,
+          text: fromCamera ? 'QR ini tidak cocok dengan tiket booking RS Prima.'
+            : 'Kode tidak ditemukan atau cocok dengan beberapa antrean. Gunakan kode booking unik.',
         });
         return;
       }
+
+      setScannedCode(found.bookingCode);
 
       if (found.bookingStatus === 'CANCELLED') {
         setStatusNotice({
@@ -100,28 +138,21 @@ export default function LoketScanQrPage() {
         return;
       }
 
-      if (autoCheckIn) {
-        checkInBooking(found.id);
-        setStatusNotice({
-          type: 'success',
-          text: `Check-In otomatis berhasil untuk ${found.queueCode} (${found.patientName}).`,
-        });
-        setRecentScans((prev) => [
-          {
-            code: found.queueCode,
-            name: found.patientName,
-            time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-          },
-          ...prev.slice(0, 5),
-        ]);
+      if (operatorCounter && found.counterNumber && found.counterNumber !== operatorCounter) {
+        setStatusNotice({ type: 'info', text: `Arahkan pasien ${found.queueCode} ke ${found.counterNumber}.` });
+        return;
+      }
+
+      if (fromCamera) {
+        void confirmCheckIn(found, { scannedCode: clean });
       } else {
         setStatusNotice({
           type: 'info',
-          text: `Data ditemukan: ${found.queueCode} (${found.patientName}). Klik Konfirmasi Check-In.`,
+          text: `Tiket ${found.queueCode} (${found.patientName}) ditemukan.`,
         });
       }
     },
-    [autoCheckIn, bookings, checkInBooking],
+    [confirmCheckIn, findBooking, identityTarget, operatorCounter, refreshBookings],
   );
 
   async function startCamera() {
@@ -147,58 +178,51 @@ export default function LoketScanQrPage() {
   }
 
   useEffect(() => {
-    if (!cameraActive) return;
+    if (!cameraActive || identityTarget) return;
 
-    const DetectorCtor = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike }).BarcodeDetector;
-    if (!DetectorCtor) {
-      setCameraError('Auto-deteksi QR kamera belum didukung di browser ini. Gunakan scanner USB atau input kode.');
-      return;
-    }
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return;
 
-    const detector = new DetectorCtor({ formats: ['qr_code'] });
-    const timer = window.setInterval(async () => {
-      if (!videoRef.current || videoRef.current.readyState < 2) return;
-      try {
-        const results = await detector.detect(videoRef.current);
-        const val = results[0]?.rawValue;
-        if (val && val !== scannedCode) {
-          processScannedValue(val);
-        }
-      } catch {
-        // Ignore single-frame detection errors
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || !video.videoWidth || video.readyState < 2 ||
+          lookupPending.current || checkInPending.current) return;
+
+      const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-    }, 550);
+      context.drawImage(video, 0, 0, width, height);
+      const frame = context.getImageData(0, 0, width, height);
+      const value = jsQR(frame.data, width, height, { inversionAttempts: 'dontInvert' })?.data.trim();
+      if (value && value !== lastCameraCode.current) {
+        lastCameraCode.current = value;
+        void processBookingCode(value, true);
+      }
+    }, 350);
 
     return () => window.clearInterval(timer);
-  }, [cameraActive, processScannedValue, scannedCode]);
+  }, [cameraActive, identityTarget, processBookingCode]);
 
   function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    processScannedValue(codeInput);
+    void processBookingCode(codeInput);
   }
 
   function handleConfirmCheckIn() {
-    if (!matchedBooking || matchedBooking.bookingStatus !== 'BOOKED') return;
-    checkInBooking(matchedBooking.id);
-    setStatusNotice({
-      type: 'success',
-      text: `Check-In berhasil untuk ${matchedBooking.queueCode} (${matchedBooking.patientName}).`,
-    });
-    setRecentScans((prev) => [
-      {
-        code: matchedBooking.queueCode,
-        name: matchedBooking.patientName,
-        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-      },
-      ...prev.slice(0, 5),
-    ]);
-    setCodeInput('');
-    inputRef.current?.focus();
+    if (!matchedBooking || matchedBooking.bookingStatus !== 'BOOKED' || wrongCounter) return;
+    setScannedCode(matchedBooking.bookingCode);
+    void confirmCheckIn(matchedBooking);
   }
 
   const pendingBookings = useMemo(
-    () => bookings.filter((b) => b.bookingStatus === 'BOOKED'),
-    [bookings],
+    () => bookings.filter((b) => b.bookingStatus === 'BOOKED' && b.id !== matchedBooking?.id &&
+      (!operatorCounter || !b.counterNumber || b.counterNumber === operatorCounter)),
+    [bookings, matchedBooking?.id, operatorCounter],
   );
 
   return (
@@ -212,14 +236,17 @@ export default function LoketScanQrPage() {
               Arahkan QR tiket booking ke kamera atau gunakan scanner barcode USB.
             </p>
           </div>
-          <Button
-            type="button"
-            variant={cameraActive ? 'danger' : 'primary'}
-            size="sm"
-            onClick={cameraActive ? stopCamera : startCamera}
-          >
-            {cameraActive ? 'Matikan Kamera' : 'Aktifkan Kamera QR'}
-          </Button>
+          <div className="flex items-center gap-2">
+            {operatorCounter && <StatusBadge tone="teal" size="md">{operatorCounter}</StatusBadge>}
+            <Button
+              type="button"
+              variant={cameraActive ? 'danger' : 'primary'}
+              size="sm"
+              onClick={cameraActive ? stopCamera : startCamera}
+            >
+              {cameraActive ? 'Matikan Kamera' : 'Aktifkan Kamera QR'}
+            </Button>
+          </div>
         </div>
 
         {/* Camera Viewport */}
@@ -289,15 +316,7 @@ export default function LoketScanQrPage() {
             </div>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
-            <input
-              type="checkbox"
-              checked={autoCheckIn}
-              onChange={(e) => setAutoCheckIn(e.target.checked)}
-              className="h-4 w-4 accent-teal-600"
-            />
-            <span>Otomatis Check-In saat QR berhasil terbaca</span>
-          </label>
+          <p className="text-xs font-medium text-slate-600">QR yang terbaca dari kamera langsung check-in.</p>
         </form>
       </Card>
 
@@ -306,20 +325,15 @@ export default function LoketScanQrPage() {
         <Card className="border-[1.5px] border-slate-200 p-5">
           <h2 className="m-0 text-base font-extrabold text-slate-900">Hasil Verifikasi Check-In</h2>
 
-          {statusNotice && (
+          {statusNotice?.type === 'error' && (
             <div className="mt-3">
-              <AlertBanner
-                tone={
-                  statusNotice.type === 'error'
-                    ? 'error'
-                    : statusNotice.type === 'success'
-                      ? 'success'
-                      : 'info'
-                }
-              >
+              <AlertBanner tone="error">
                 {statusNotice.text}
               </AlertBanner>
             </div>
+          )}
+          {statusNotice?.type === 'info' && (
+            <p role="status" className="mt-3 text-sm text-slate-700">{statusNotice.text}</p>
           )}
 
           {!matchedBooking ? (
@@ -334,7 +348,8 @@ export default function LoketScanQrPage() {
                     {matchedBooking.patientName}
                   </div>
                   <div className="text-xs font-semibold text-slate-500">
-                    {matchedBooking.bookingCode} &bull; RM {matchedBooking.medicalRecordNo}
+                    {matchedBooking.bookingCode}
+                    {!matchedBooking.identityPending && matchedBooking.medicalRecordNo && ` • RM ${matchedBooking.medicalRecordNo}`}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -373,11 +388,12 @@ export default function LoketScanQrPage() {
                 variant="primary"
                 size="md"
                 fullWidth
-                disabled={matchedBooking.bookingStatus !== 'BOOKED'}
+                disabled={checkingIn || wrongCounter || matchedBooking.bookingStatus !== 'BOOKED'}
                 onClick={handleConfirmCheckIn}
               >
                 {matchedBooking.bookingStatus === 'BOOKED'
-                  ? `Konfirmasi Check-In (${matchedBooking.queueCode})`
+                  ? wrongCounter ? `Check-In di ${matchedBooking.counterNumber}`
+                    : matchedBooking.identityPending ? 'Lengkapi Data & Check-In' : `Konfirmasi Check-In (${matchedBooking.queueCode})`
                   : matchedBooking.bookingStatus === 'CONFIRMED'
                     ? 'Sudah Check-In'
                     : 'Booking Dibatalkan'}
@@ -401,7 +417,7 @@ export default function LoketScanQrPage() {
 
           {pendingBookings.length === 0 ? (
             <div className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs text-slate-400">
-              Tidak ada pasien berstatus BOOKED saat ini.
+              Tidak ada tiket lain yang menunggu check-in.
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -409,7 +425,7 @@ export default function LoketScanQrPage() {
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => processScannedValue(b.bookingCode)}
+                  onClick={() => processBookingCode(b.bookingCode)}
                   className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-teal-400 hover:bg-teal-50/30"
                 >
                   <div className="min-w-0">
@@ -427,6 +443,14 @@ export default function LoketScanQrPage() {
           )}
         </Card>
       </div>
+      {identityTarget && (
+        <CheckInPatientModal
+          key={identityTarget.id}
+          booking={identityTarget}
+          onConfirm={(patient) => confirmCheckIn(identityTarget, { patient })}
+          onClose={() => setIdentityTarget(null)}
+        />
+      )}
     </div>
   );
 }

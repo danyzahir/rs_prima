@@ -5,12 +5,13 @@ import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
+import { CheckInPatientModal } from '@/features/queue/components/CheckInPatientModal';
 
 const CANCEL_REASONS = ['Berhalangan Hadir', 'Ganti Jadwal', 'Salah Pilih Poli'];
 const PAGE_SIZE = 10;
 
 export default function LoketCheckInPage() {
-  const { polyclinics, bookings, checkInBooking, cancelBooking } = useQueueStore();
+  const { polyclinics, bookings, operatorCounter, openCounters, checkInBooking, transferBookingCounter, cancelBooking } = useQueueStore();
 
   const [search, setSearch] = useState('');
   const [poliFilter, setPoliFilter] = useState<string>('ALL');
@@ -27,12 +28,16 @@ export default function LoketCheckInPage() {
   );
 
   const [detailTarget, setDetailTarget] = useState<BookingQueueRecord | null>(null);
+  const [identityTarget, setIdentityTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('Berhalangan Hadir');
 
+  const counterBookings = useMemo(() => bookings.filter((b) =>
+    !operatorCounter || !b.counterNumber || b.counterNumber === operatorCounter), [bookings, operatorCounter]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return bookings.filter((b) => {
+    return counterBookings.filter((b) => {
       if (poliFilter !== 'ALL' && String(b.polyclinicId) !== poliFilter) return false;
       if (catFilter !== 'ALL' && b.patientType !== catFilter) return false;
       if (statusFilter !== 'ALL' && b.bookingStatus !== statusFilter) return false;
@@ -43,7 +48,7 @@ export default function LoketCheckInPage() {
       }
       return true;
     });
-  }, [bookings, search, poliFilter, catFilter, statusFilter, sessionFilter]);
+  }, [counterBookings, search, poliFilter, catFilter, statusFilter, sessionFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -60,13 +65,13 @@ export default function LoketCheckInPage() {
   }
 
   function handleCheckIn(item: BookingQueueRecord) {
-    checkInBooking(item.id);
+    if (item.identityPending) setIdentityTarget(item);
+    else void checkInBooking(item.id, operatorCounter ?? item.counterNumber);
   }
 
-  function handleConfirmCancel() {
+  async function handleConfirmCancel() {
     if (!cancelTarget) return;
-    cancelBooking(cancelTarget.id, cancelReason);
-    setCancelTarget(null);
+    if (await cancelBooking(cancelTarget.id, cancelReason)) setCancelTarget(null);
   }
 
   return (
@@ -102,8 +107,9 @@ export default function LoketCheckInPage() {
           Hapus Filter
         </button>
         <span className="filter-count">
-          Menampilkan {filtered.length} dari {bookings.length} riwayat booking
+          Menampilkan {filtered.length} dari {counterBookings.length} riwayat booking
         </span>
+        <div className="ml-auto"><StatusBadge tone="teal" size="md">{operatorCounter ?? 'Semua loket'}</StatusBadge></div>
       </div>
 
       <div className="checkin-layout">
@@ -172,6 +178,8 @@ export default function LoketCheckInPage() {
             {paginated.map((item) => {
               const isConfirmed = item.bookingStatus === 'CONFIRMED';
               const isCancelled = item.bookingStatus === 'CANCELLED';
+              const transferTo = (item.counterNumber ?? operatorCounter) === 'Loket 1' ? 'Loket 2' : 'Loket 1';
+              const transferAvailable = openCounters.includes(transferTo);
               return (
                 <Card key={item.id} highlighted={item.patientType === 'VIP' && !isCancelled} className="checkin-card">
                   <div className="checkin-card-top">
@@ -193,7 +201,8 @@ export default function LoketCheckInPage() {
                     {item.polyclinicName} • {item.roomNumber}
                   </div>
                   <div className="checkin-submeta">
-                    {item.medicalRecordNo} • {item.doctorName} • Sesi {item.sessionName}
+                    {!item.identityPending && item.medicalRecordNo && `${item.medicalRecordNo} • `}
+                    {item.doctorName} • Sesi {item.sessionName}
                   </div>
 
                   <div className="complaint-box">
@@ -203,7 +212,7 @@ export default function LoketCheckInPage() {
 
                   <div className="checkin-code-row">
                     <span>{item.bookingCode}</span>
-                    <span>{item.checkedInLabel || item.bookedTimeLabel}</span>
+                    <span>{item.checkedInLabel || [item.counterNumber, item.bookedTimeLabel].filter(Boolean).join(' • ')}</span>
                   </div>
 
                   <div className="checkin-actions">
@@ -230,9 +239,17 @@ export default function LoketCheckInPage() {
                       </Button>
                     )}
 
+                    {item.bookingStatus === 'BOOKED' && item.queueStatus === 'WAITING' && (
+                      <Button type="button" variant="outline" size="sm" disabled={!transferAvailable}
+                        title={transferAvailable ? undefined : `${transferTo} belum memiliki petugas aktif`}
+                        onClick={() => void transferBookingCounter(item.id, transferTo)}>
+                        Pindah ke {transferTo}
+                      </Button>
+                    )}
+
                     {isConfirmed ? (
-                      <Button type="button" variant="primary" size="sm" disabled>
-                        Sudah Check-In
+                      <Button type="button" variant="primary" size="sm" disabled={!item.identityPending} onClick={() => setIdentityTarget(item)}>
+                        {item.identityPending ? 'Lengkapi Data' : 'Sudah Check-In'}
                       </Button>
                     ) : isCancelled ? (
                       <Button type="button" variant="outline" size="sm" disabled>
@@ -245,7 +262,7 @@ export default function LoketCheckInPage() {
                         size="sm"
                         onClick={() => handleCheckIn(item)}
                       >
-                        Check-In Loket
+                        {item.identityPending ? 'Lengkapi Data & Check-In' : 'Check-In Loket'}
                       </Button>
                     )}
                   </div>
@@ -266,6 +283,15 @@ export default function LoketCheckInPage() {
           />
         </div>
       </div>
+
+      {identityTarget && (
+        <CheckInPatientModal
+          key={identityTarget.id}
+          booking={identityTarget}
+          onConfirm={(patient) => checkInBooking(identityTarget.id, operatorCounter ?? identityTarget.counterNumber, { patient })}
+          onClose={() => setIdentityTarget(null)}
+        />
+      )}
 
       {/* Modal Detail Booking */}
       {detailTarget && (

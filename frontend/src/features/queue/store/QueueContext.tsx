@@ -1,15 +1,19 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@/components/ui';
+import type { CounterNumber } from '@/features/auth/types/auth.types';
 import { apiRequest } from '@/lib/apiClient';
+import { toInputDate } from '../utils/patientValidation';
 import type {
   BookingQueueRecord,
-  CallLogEntry,
+  CheckInPatientInput,
   CreateBookingInput,
   DoctorItem,
   PatientCategoryType,
   PolyclinicItem,
+  QueueCallResult,
+  SessionName,
 } from '../types/queue.types';
 
 interface ScheduleQuotaItem {
@@ -17,6 +21,7 @@ interface ScheduleQuotaItem {
   doctorInitials: string;
   polyclinicId: number;
   practiceDate: string;
+  sessionName: SessionName;
   patientType: PatientCategoryType;
   totalQuota: number;
   bookedCount: number;
@@ -27,20 +32,27 @@ interface QueueContextValue {
   polyclinics: PolyclinicItem[];
   doctors: DoctorItem[];
   bookings: BookingQueueRecord[];
+  openCounters: CounterNumber[];
+  operatorCounter?: CounterNumber;
   quotas: ScheduleQuotaItem[];
-  callLogs: CallLogEntry[];
-  activeCalledId: string;
   activeCalledByPoli: Record<number, string>;
+  refreshBookings: () => Promise<BookingQueueRecord[] | null>;
   pendingCheckInBadgeCount: number;
   readyTtsBadgeCount: number;
-  getQuotaStats: (patientType: PatientCategoryType, doctorInitials?: string) => { total: number; booked: number; remaining: number };
-  getNextQueueCode: (doctorInitials: string, patientType?: PatientCategoryType) => string;
-  createBooking: (input: CreateBookingInput) => BookingQueueRecord;
-  checkInBooking: (bookingId: string) => void;
-  cancelBooking: (bookingId: string, reason: string) => BookingQueueRecord | null;
-  callQueueItem: (bookingId: string) => BookingQueueRecord | null;
-  markQueueDone: (bookingId: string) => void;
-  reCallFromLog: (logId: string) => CallLogEntry | null;
+  getQuotaStats: (patientType: PatientCategoryType, doctorInitials: string, visitDate: string, sessionName: SessionName) => { total: number; booked: number; remaining: number };
+  getNextQueueCode: (doctorInitials: string, patientType: PatientCategoryType, visitDate: string, sessionName: SessionName) => string;
+  createBooking: (input: CreateBookingInput) => Promise<BookingQueueRecord>;
+  checkInBooking: (bookingId: string, counterNumber?: CounterNumber, options?: CheckInOptions) => Promise<boolean>;
+  transferBookingCounter: (bookingId: string, counterNumber: CounterNumber) => Promise<void>;
+  cancelBooking: (bookingId: string, reason: string) => Promise<boolean>;
+  callQueueItem: (bookingId: string) => Promise<QueueCallResult | null>;
+  callNextInPoli: (polyclinicId: number) => Promise<QueueCallResult | null>;
+  markQueueDone: (bookingId: string) => Promise<void>;
+}
+
+interface CheckInOptions {
+  patient?: CheckInPatientInput;
+  scannedCode?: string;
 }
 
 interface QueueStateResponse {
@@ -48,8 +60,16 @@ interface QueueStateResponse {
   doctors: DoctorItem[];
   bookings: BookingQueueRecord[];
   quotas?: ScheduleQuotaItem[];
+  openCounters?: CounterNumber[];
+  operatorCounter?: CounterNumber;
 }
 
+interface QueueRefresh {
+  pending: boolean;
+  result: Promise<BookingQueueRecord[] | null>;
+}
+
+const QUEUE_REFRESH_MS = 5000;
 const QueueContext = createContext<QueueContextValue | null>(null);
 
 function nowTimeHm(): string {
@@ -63,283 +83,232 @@ function nowTimeHm(): string {
     .replace('.', ':');
 }
 
-export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const QueueProvider: React.FC<{ children: React.ReactNode; assignedCounter?: CounterNumber }> = ({ children, assignedCounter }) => {
   const { showToast } = useToast();
   const [polyclinics, setPolyclinics] = useState<PolyclinicItem[]>([]);
   const [doctors, setDoctors] = useState<DoctorItem[]>([]);
   const [bookings, setBookings] = useState<BookingQueueRecord[]>([]);
   const [quotas, setQuotas] = useState<ScheduleQuotaItem[]>([]);
-  const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
-  const [activeCalledId, setActiveCalledId] = useState<string>('');
-  const [activeCalledByPoli, setActiveCalledByPoli] = useState<Record<number, string>>({});
+  const [openCounters, setOpenCounters] = useState<CounterNumber[]>([]);
+  const [operatorCounter, setOperatorCounter] = useState(assignedCounter);
+  const queueRequest = useRef<QueueRefresh | null>(null);
+  const pendingQueueActions = useRef(new Set<string>());
 
-  const loadState = useCallback(async () => {
-    try {
-      const data = await apiRequest<QueueStateResponse>('/queue/state');
-      if (Array.isArray(data.polyclinics)) setPolyclinics(data.polyclinics);
-      if (Array.isArray(data.doctors)) setDoctors(data.doctors);
-      if (Array.isArray(data.quotas)) setQuotas(data.quotas);
-      if (Array.isArray(data.bookings)) {
-        setBookings(data.bookings);
-        const calledList = data.bookings.filter((b) => b.queueStatus === 'CALLED');
-        if (calledList.length > 0) {
-          setActiveCalledId(calledList[0].id);
-          const byPoli: Record<number, string> = {};
-          for (const item of calledList) {
-            if (!byPoli[item.polyclinicId]) byPoli[item.polyclinicId] = item.id;
-          }
-          setActiveCalledByPoli(byPoli);
-        }
-      }
-    } catch {
-      // Backend unreachable or empty; keep empty state
-    }
-  }, []);
+  const loadState = useCallback((force = false) => {
+    if (!force && queueRequest.current?.pending) return queueRequest.current.result;
+
+    // A refresh started after a write supersedes any older read still in flight.
+    const refresh: QueueRefresh = {
+      pending: true,
+      result: apiRequest<QueueStateResponse>('/queue/state', { signal: AbortSignal.timeout(12000) })
+        .then((data) => {
+          if (queueRequest.current !== refresh) return queueRequest.current?.result ?? null;
+          setPolyclinics(data.polyclinics);
+          setDoctors(data.doctors);
+          setQuotas(data.quotas ?? []);
+          setOpenCounters(data.openCounters ?? []);
+          setOperatorCounter(data.operatorCounter ?? assignedCounter);
+          setBookings(data.bookings);
+          return data.bookings;
+        })
+        .catch(() => queueRequest.current === refresh ? null : queueRequest.current?.result ?? null)
+        .finally(() => { refresh.pending = false; }),
+    };
+    queueRequest.current = refresh;
+    return refresh.result;
+  }, [assignedCounter]);
+
+  const refreshBookings = useCallback(() => loadState(true), [loadState]);
 
   useEffect(() => {
-    void loadState();
+    function refreshVisibleQueue() {
+      if (document.visibilityState === 'visible') void loadState();
+    }
+
+    refreshVisibleQueue();
+    const timer = window.setInterval(refreshVisibleQueue, QUEUE_REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshVisibleQueue);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisibleQueue);
+    };
   }, [loadState]);
 
-  function getQuotaStats(patientType: PatientCategoryType, doctorInitials?: string) {
-    const matched = quotas.find(
-      (q) =>
-        q.patientType === patientType &&
-        (!doctorInitials || q.doctorInitials.toUpperCase() === doctorInitials.toUpperCase()),
-    );
-    if (matched) {
-      return {
-        total: matched.totalQuota,
-        booked: matched.bookedCount,
-        remaining: matched.remainingQuota,
-      };
+  const activeCalledByPoli = useMemo(() => {
+    const called = bookings
+      .filter(({ queueStatus }) => queueStatus === 'CALLED')
+      .sort((a, b) => (b.lastCalledAt ?? 0) - (a.lastCalledAt ?? 0));
+    const byPoli: Record<number, string> = {};
+    for (const item of called) {
+      if (!byPoli[item.polyclinicId]) byPoli[item.polyclinicId] = item.id;
     }
-    const total = patientType === 'UMUM' ? 25 : 10;
-    const booked = bookings.filter(
-      (b) =>
-        b.patientType === patientType &&
-        b.bookingStatus !== 'CANCELLED' &&
-        (!doctorInitials || b.doctorInitials.toUpperCase() === doctorInitials.toUpperCase()),
-    ).length;
+    return byPoli;
+  }, [bookings]);
+
+  function matchQuota(patientType: PatientCategoryType, doctorInitials: string, visitDate: string, sessionName: SessionName) {
+    return quotas.find((entry) =>
+      entry.patientType === patientType &&
+      entry.doctorInitials === doctorInitials &&
+      entry.practiceDate === toInputDate(visitDate) &&
+      entry.sessionName === sessionName,
+    );
+  }
+
+  function getQuotaStats(patientType: PatientCategoryType, doctorInitials: string, visitDate: string, sessionName: SessionName) {
+    const match = matchQuota(patientType, doctorInitials, visitDate, sessionName);
     return {
-      total,
-      booked: Math.min(total, booked),
-      remaining: Math.max(0, total - booked),
+      total: match?.totalQuota ?? 0,
+      booked: match?.bookedCount ?? 0,
+      remaining: match?.remainingQuota ?? 0,
     };
   }
 
-  function getNextQueueCode(doctorInitials: string, patientType: PatientCategoryType = 'UMUM'): string {
+  function getNextQueueCode(doctorInitials: string, patientType: PatientCategoryType, visitDate: string, sessionName: SessionName): string {
     const used = new Set(
       bookings
-        .filter((b) => b.doctorInitials === doctorInitials && b.bookingStatus !== 'CANCELLED')
+        .filter((b) => b.doctorInitials === doctorInitials && b.bookingStatus !== 'CANCELLED' &&
+          b.visitDate === toInputDate(visitDate) && b.sessionName === sessionName)
         .map((b) => b.queueNumber),
     );
-    const vipQuota = quotas.find(
-      (q) => q.patientType === 'VIP' && q.doctorInitials.toUpperCase() === doctorInitials.toUpperCase(),
-    );
-    const vipTotal = vipQuota ? vipQuota.totalQuota : 10;
-    let nextNum = patientType === 'VIP' ? 1 : vipTotal + 1;
-    while (used.has(nextNum)) {
-      nextNum++;
-    }
+    const vipQuota = matchQuota('VIP', doctorInitials, visitDate, sessionName);
+    let nextNum = patientType === 'VIP' ? 1 : (vipQuota?.totalQuota ?? 0) + 1;
+    while (used.has(nextNum)) nextNum++;
     return `${doctorInitials}-${String(nextNum).padStart(2, '0')}`;
   }
 
-  function createBooking(input: CreateBookingInput): BookingQueueRecord {
-    const poli = polyclinics.find((p) => p.id === input.polyclinicId) || {
-      id: input.polyclinicId,
-      code: 'POLI',
-      name: 'Poliklinik',
-      roomNumber: '-',
-    };
-    const doc = doctors.find((d) => d.initials === input.doctorInitials) || {
-      id: 0,
-      initials: input.doctorInitials,
-      fullName: input.doctorInitials,
-      specialization: '',
-      polyclinicId: input.polyclinicId,
-    };
-    const queueCode = getNextQueueCode(doc.initials, input.patientType);
-    const queueNumber = Number(queueCode.split('-')[1] || 1);
-    const tempId = `bk-temp-${Date.now()}`;
-    const hm = nowTimeHm();
-
-    const optimistic: BookingQueueRecord = {
-      id: tempId,
-      bookingCode: `BK-${Date.now().toString().slice(-6)}`,
-      queueCode,
-      queueNumber,
-      patientName: input.patientName.trim(),
-      nik: input.nik.trim(),
-      medicalRecordNo: input.medicalRecordNo.trim(),
-      birthDate: input.birthDate.trim(),
-      gender: input.gender,
-      phone: input.phone.trim(),
-      address: input.address.trim(),
-      patientType: input.patientType,
-      polyclinicId: poli.id,
-      polyclinicName: poli.name,
-      roomNumber: poli.roomNumber,
-      doctorInitials: doc.initials,
-      doctorName: doc.fullName,
-      visitDate: input.visitDate,
-      sessionName: input.sessionName,
-      complaint: input.complaint.trim() || 'Konsultasi poliklinik rawat jalan.',
-      bookingStatus: 'BOOKED',
-      queueStatus: 'WAITING',
-      bookedTimeLabel: `Hari ini • ${hm} WIB`,
-      callCount: 0,
-    };
-
-    setBookings((prev) => [optimistic, ...prev]);
-
-    void apiRequest<BookingQueueRecord>('/queue/bookings', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
-      .then((saved) => {
-        setBookings((prev) => prev.map((b) => (b.id === tempId ? saved : b)));
-        showToast(`Booking ${saved.queueCode} (${saved.patientName}) tersimpan di database.`);
-      })
-      .catch((err) => {
-        setBookings((prev) => prev.filter((b) => b.id !== tempId));
-        showToast(err instanceof Error ? err.message : 'Gagal membuat booking.', { tone: 'warning' });
+  async function createBooking(input: CreateBookingInput): Promise<BookingQueueRecord> {
+    try {
+      const saved = await apiRequest<BookingQueueRecord>('/queue/bookings', {
+        method: 'POST',
+        body: JSON.stringify(input),
       });
-
-    return optimistic;
+      setBookings((prev) => [saved, ...prev.filter((b) => b.id !== saved.id)]);
+      showToast(`Booking ${saved.queueCode} (${saved.patientName}) tersimpan.`);
+      return saved;
+    } finally {
+      void refreshBookings();
+    }
   }
 
-  function checkInBooking(bookingId: string): void {
-    const target = bookings.find((b) => b.id === bookingId);
-    const hm = nowTimeHm();
-    setBookings((prev) =>
-      prev.map((b) =>
-        b.id === bookingId
-          ? {
-              ...b,
-              bookingStatus: 'CONFIRMED',
-              queueStatus: 'CHECKED_IN',
-              checkedInLabel: `Loket 1 • ${hm} WIB`,
-            }
-          : b,
-      ),
-    );
-    void apiRequest(`/queue/bookings/${bookingId}/checkin`, { method: 'POST' })
-      .then(() => {
-        if (target) showToast(`Check-In ${target.queueCode} (${target.patientName}) berhasil.`);
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal check-in.', { tone: 'warning' });
+  async function checkInBooking(bookingId: string, counterNumber: CounterNumber = 'Loket 1', options: CheckInOptions = {}): Promise<boolean> {
+    const alreadyCheckedIn = bookings.some((b) => b.id === bookingId && b.bookingStatus === 'CONFIRMED');
+    try {
+      await apiRequest(`/queue/bookings/${bookingId}/checkin`, {
+        method: 'POST',
+        body: JSON.stringify({ counterNumber, ...options }),
       });
+      setBookings((prev) => prev.map((b) => b.id === bookingId ? {
+        ...b,
+        identityPending: options.patient ? false : b.identityPending,
+        counterNumber: b.counterNumber ?? counterNumber,
+        bookingStatus: 'CONFIRMED',
+        queueStatus: b.bookingStatus === 'CONFIRMED' ? b.queueStatus : 'CHECKED_IN',
+        checkedInLabel: b.checkedInLabel ?? `${counterNumber} • ${nowTimeHm()} WIB`,
+      } : b));
+      showToast(alreadyCheckedIn ? 'Identitas pasien berhasil disimpan.' : `Check-In di ${counterNumber} berhasil.`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal check-in.', { tone: 'warning' });
+      return false;
+    } finally {
+      void refreshBookings();
+    }
   }
 
-  function cancelBooking(bookingId: string, reason: string): BookingQueueRecord | null {
-    const found = bookings.find((b) => b.id === bookingId);
-    if (!found || found.bookingStatus === 'CANCELLED') return null;
-
-    const cancelledRecord: BookingQueueRecord = {
-      ...found,
-      bookingStatus: 'CANCELLED',
-      cancellationReason: reason,
-      queueStatus: 'SKIPPED',
-    };
-
-    setBookings((prev) => prev.map((b) => (b.id === bookingId ? cancelledRecord : b)));
-    void apiRequest(`/queue/bookings/${bookingId}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    })
-      .then(() => {
-        showToast(`Booking ${found.queueCode} (${found.patientName}) dibatalkan.`, {
-          tone: 'warning',
-          title: 'Dibatalkan',
-        });
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal membatalkan booking.', { tone: 'warning' });
+  async function transferBookingCounter(bookingId: string, counterNumber: CounterNumber): Promise<void> {
+    const actionKey = `transfer-${bookingId}`;
+    if (pendingQueueActions.current.has(actionKey)) return;
+    pendingQueueActions.current.add(actionKey);
+    try {
+      await apiRequest(`/queue/bookings/${bookingId}/transfer-counter`, {
+        method: 'POST',
+        body: JSON.stringify({ counterNumber }),
       });
-
-    return cancelledRecord;
+      setBookings((prev) => prev.map((b) => b.id === bookingId ? { ...b, counterNumber } : b));
+      showToast(`Tiket dipindahkan ke ${counterNumber}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal memindahkan tiket.', { tone: 'warning' });
+    } finally {
+      pendingQueueActions.current.delete(actionKey);
+      void refreshBookings();
+    }
   }
 
-  function callQueueItem(bookingId: string): BookingQueueRecord | null {
-    const hm = nowTimeHm();
-    const found = bookings.find((b) => b.id === bookingId);
-    if (!found) return null;
-
-    const nextCount = found.callCount + 1;
-    const updated: BookingQueueRecord = {
-      ...found,
-      queueStatus: 'CALLED',
-      callCount: nextCount,
-      lastCalledTime: hm,
-      calledByOfficer: 'Petugas Poli',
-    };
-
-    setBookings((prev) => prev.map((b) => (b.id === bookingId ? updated : b)));
-    setActiveCalledId(bookingId);
-    setActiveCalledByPoli((prev) => ({ ...prev, [found.polyclinicId]: bookingId }));
-    setCallLogs((prev) => [
-      {
-        id: `log-${Date.now()}`,
-        queueCode: found.queueCode,
-        patientName: found.patientName,
-        polyclinicName: found.polyclinicName.replace('Poliklinik ', 'Poli '),
-        roomNumber: found.roomNumber.replace('Ruang ', 'R.'),
-        callNumber: nextCount,
-        statusLabel: 'Dipanggil',
-        officerName: 'Petugas Poli',
-        timeLabel: hm,
-      },
-      ...prev,
-    ]);
-
-    void apiRequest(`/queue/bookings/${bookingId}/call`, { method: 'POST' })
-      .then(() => {
-        showToast(`Memanggil antrean ${found.queueCode} (${found.patientName}).`, {
-          tone: 'info',
-          title: 'Panggilan Antrean',
-        });
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal memanggil antrean.', { tone: 'warning' });
+  async function cancelBooking(bookingId: string, reason: string): Promise<boolean> {
+    try {
+      await apiRequest(`/queue/bookings/${bookingId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
       });
-
-    return updated;
+      setBookings((prev) => prev.map((b) => b.id === bookingId ? {
+        ...b,
+        bookingStatus: 'CANCELLED',
+        cancellationReason: reason,
+        queueStatus: 'SKIPPED',
+      } : b));
+      showToast('Booking dibatalkan.', { tone: 'warning' });
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal membatalkan booking.', { tone: 'warning' });
+      return false;
+    } finally {
+      void refreshBookings();
+    }
   }
 
-  function markQueueDone(bookingId: string): void {
-    const target = bookings.find((b) => b.id === bookingId);
-    setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, queueStatus: 'DONE' } : b)));
-    void apiRequest(`/queue/bookings/${bookingId}/done`, { method: 'POST' })
-      .then(() => {
-        if (target) showToast(`Antrean ${target.queueCode} (${target.patientName}) masuk poliklinik.`);
-      })
-      .catch((err) => {
-        showToast(err instanceof Error ? err.message : 'Gagal menyelesaikan antrean.', { tone: 'warning' });
+  async function callQueue(path: string, actionKey: string): Promise<QueueCallResult | null> {
+    if (pendingQueueActions.current.has(actionKey)) return null;
+    pendingQueueActions.current.add(actionKey);
+    try {
+      const result = await apiRequest<QueueCallResult>(path, { method: 'POST' });
+      setBookings((prev) => prev.map((b) => b.id === result.bookingId ? {
+        ...b,
+        queueStatus: 'CALLED',
+        callCount: result.callCount,
+        lastCalledTime: result.lastCalledTime,
+        lastCalledAt: result.lastCalledAt,
+        calledByOfficer: result.calledByOfficer,
+      } : b));
+      showToast(`Memanggil antrean ${result.queueCode}.`, {
+        tone: 'info',
+        title: 'Panggilan Antrean',
       });
+      return result;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal memanggil antrean.', { tone: 'warning' });
+      return null;
+    } finally {
+      pendingQueueActions.current.delete(actionKey);
+      void refreshBookings();
+    }
   }
 
-  function reCallFromLog(logId: string): CallLogEntry | null {
-    const hm = nowTimeHm();
-    const target = callLogs.find((l) => l.id === logId);
-    if (!target) return null;
-    const nextEntry: CallLogEntry = {
-      ...target,
-      id: `log-${Date.now()}`,
-      callNumber: target.callNumber + 1,
-      statusLabel: 'Dipanggil',
-      timeLabel: hm,
-    };
-    setCallLogs((prev) => [nextEntry, ...prev]);
-    showToast(`Memanggil ulang ${target.queueCode} (${target.patientName}).`, {
-      tone: 'info',
-      title: 'Panggil Ulang',
-    });
-    return nextEntry;
+  function callQueueItem(bookingId: string) {
+    return callQueue(`/queue/bookings/${bookingId}/call`, bookingId);
+  }
+
+  function callNextInPoli(polyclinicId: number) {
+    return callQueue(`/queue/polyclinics/${polyclinicId}/call-next`, `next-${polyclinicId}`);
+  }
+
+  async function markQueueDone(bookingId: string): Promise<void> {
+    if (pendingQueueActions.current.has(bookingId)) return;
+    pendingQueueActions.current.add(bookingId);
+    try {
+      await apiRequest(`/queue/bookings/${bookingId}/done`, { method: 'POST' });
+      setBookings((prev) => prev.map((b) => b.id === bookingId ? { ...b, queueStatus: 'DONE' } : b));
+      showToast('Status antrean masuk poliklinik tersimpan.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal menyelesaikan antrean.', { tone: 'warning' });
+    } finally {
+      pendingQueueActions.current.delete(bookingId);
+      void refreshBookings();
+    }
   }
 
   const value = useMemo<QueueContextValue>(() => {
-    const pendingCheckInBadgeCount = bookings.filter((b) => b.bookingStatus === 'BOOKED').length;
+    const pendingCheckInBadgeCount = bookings.filter((b) => b.bookingStatus === 'BOOKED' &&
+      (!operatorCounter || !b.counterNumber || b.counterNumber === operatorCounter)).length;
     const readyTtsBadgeCount = bookings.filter(
       (b) => b.bookingStatus !== 'CANCELLED' && (b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED'),
     ).length;
@@ -348,22 +317,24 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       polyclinics,
       doctors,
       bookings,
+      openCounters,
+      operatorCounter,
       quotas,
-      callLogs,
-      activeCalledId,
       activeCalledByPoli,
+      refreshBookings,
       pendingCheckInBadgeCount,
       readyTtsBadgeCount,
       getQuotaStats,
       getNextQueueCode,
       createBooking,
       checkInBooking,
+      transferBookingCounter,
       cancelBooking,
       callQueueItem,
+      callNextInPoli,
       markQueueDone,
-      reCallFromLog,
     };
-  }, [polyclinics, doctors, bookings, callLogs, activeCalledId, activeCalledByPoli]);
+  }, [polyclinics, doctors, bookings, quotas, openCounters, operatorCounter, activeCalledByPoli, refreshBookings, showToast]);
 
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 };

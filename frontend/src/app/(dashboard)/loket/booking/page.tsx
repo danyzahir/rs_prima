@@ -38,21 +38,20 @@ export default function LoketBookingPage() {
   } = useQueueStore();
 
   const [patientType, setPatientType] = useState<PatientCategoryType>('UMUM');
-  const [nik, setNik] = useState('3273011504920001');
+  const [nik, setNik] = useState('');
   const [medicalRecordNo, setMedicalRecordNo] = useState('');
-  const [patientName, setPatientName] = useState('Andi Saputra');
-  const [birthDate, setBirthDate] = useState('15/04/1992');
+  const [patientName, setPatientName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState<'Laki-laki' | 'Perempuan'>('Laki-laki');
-  const [phone, setPhone] = useState('081298765432');
-  const [address, setAddress] = useState('Jl. Merdeka No. 45, Bandung');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
 
   const [polyclinicId, setPolyclinicId] = useState<number>(1);
-  const [visitDate, setVisitDate] = useState('25/11/2026');
+  const [visitDate, setVisitDate] = useState(() => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta' }).format(new Date()));
   const [sessionName, setSessionName] = useState<SessionName>('PAGI');
   const [doctorInitials, setDoctorInitials] = useState('BS');
-  const [complaint, setComplaint] = useState(
-    'Kontrol tekanan darah rutin dan keluhan nyeri lambung sejak 3 hari.',
-  );
+  const [complaint, setComplaint] = useState('');
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [successBooking, setSuccessBooking] = useState<BookingQueueRecord | null>(null);
@@ -87,10 +86,10 @@ export default function LoketBookingPage() {
       polyclinicId: 0,
     };
 
-  const quota = getQuotaStats(patientType, selectedDoctor.initials);
+  const quota = getQuotaStats(patientType, selectedDoctor.initials, visitDate, sessionName);
   const progressPct = quota.total > 0 ? Math.round((quota.booked / quota.total) * 100) : 0;
   const estQueueCode =
-    doctorsForPoli.length > 0 ? getNextQueueCode(selectedDoctor.initials, patientType) : '-';
+    doctorsForPoli.length > 0 ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName) : '-';
 
   function handlePoliChange(nextId: number) {
     setPolyclinicId(nextId);
@@ -107,7 +106,7 @@ export default function LoketBookingPage() {
       return;
     }
     if (quota.remaining <= 0) {
-      setSavedNotice(`Kuota ${patientType} untuk sesi ini sudah penuh.`);
+      setSavedNotice(`Kuota ${patientType} penuh atau jadwal sesi ini belum tersedia.`);
       return;
     }
     const nikErr = validateNik(nik);
@@ -128,26 +127,34 @@ export default function LoketBookingPage() {
     setConfirmOpen(true);
   }
 
-  function handleConfirmSave() {
-    const rmNo = medicalRecordNo.trim() || generateMedicalRecordNo();
-    const created = createBooking({
-      patientType,
-      nik,
-      medicalRecordNo: rmNo,
-      patientName,
-      birthDate,
-      gender,
-      phone,
-      address,
-      polyclinicId: selectedPoli.id,
-      visitDate,
-      sessionName,
-      doctorInitials: selectedDoctor.initials,
-      complaint,
-    });
-    setConfirmOpen(false);
-    setSuccessBooking(created);
-    setMedicalRecordNo(generateMedicalRecordNo());
+  async function handleConfirmSave() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const created = await createBooking({
+        patientType,
+        nik,
+        medicalRecordNo: medicalRecordNo.trim() || generateMedicalRecordNo(),
+        patientName,
+        birthDate,
+        gender,
+        phone,
+        address,
+        polyclinicId: selectedPoli.id,
+        visitDate,
+        sessionName,
+        doctorInitials: selectedDoctor.initials,
+        complaint,
+      });
+      setConfirmOpen(false);
+      setSuccessBooking(created);
+      setMedicalRecordNo(generateMedicalRecordNo());
+    } catch (err) {
+      setConfirmOpen(false);
+      setSavedNotice(err instanceof Error ? err.message : 'Gagal membuat booking.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -199,6 +206,7 @@ export default function LoketBookingPage() {
               <input
                 id="bk-nik"
                 type="text"
+                placeholder="Masukkan 16 digit NIK sesuai KTP"
                 inputMode="numeric"
                 maxLength={16}
                 value={nik}
@@ -225,6 +233,7 @@ export default function LoketBookingPage() {
               <input
                 id="bk-name"
                 type="text"
+                placeholder="Masukkan nama lengkap sesuai KTP"
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
                 className="dash-input"
@@ -260,6 +269,7 @@ export default function LoketBookingPage() {
               <input
                 id="bk-phone"
                 type="tel"
+                placeholder="Contoh: 081234567890"
                 inputMode="numeric"
                 maxLength={13}
                 value={phone}
@@ -275,6 +285,7 @@ export default function LoketBookingPage() {
               <input
                 id="bk-address"
                 type="text"
+                placeholder="Masukkan jalan, nomor rumah, dan kelurahan"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="dash-input"
@@ -491,7 +502,7 @@ export default function LoketBookingPage() {
               >
                 Batal
               </Button>
-              <Button type="button" variant="primary" size="sm" onClick={handleConfirmSave}>
+              <Button type="button" variant="primary" size="sm" disabled={saving} onClick={handleConfirmSave}>
                 Ya, Simpan &amp; Cetak
               </Button>
             </div>

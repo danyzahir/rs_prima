@@ -1,3 +1,5 @@
+import type { CounterNumber } from '@/features/auth/types/auth.types';
+
 export type PatientCategoryType = 'UMUM' | 'VIP';
 export type SessionName = 'PAGI' | 'SIANG' | 'SORE';
 export type BookingStatus = 'BOOKED' | 'CONFIRMED' | 'CANCELLED';
@@ -29,11 +31,13 @@ export interface BookingQueueRecord {
   bookingCode: string;
   queueCode: string;
   queueNumber: number;
+  counterNumber?: CounterNumber;
   patientName: string;
+  identityPending?: boolean;
   nik: string;
   medicalRecordNo: string;
   birthDate: string;
-  gender: 'Laki-laki' | 'Perempuan';
+  gender: '' | 'Laki-laki' | 'Perempuan';
   phone: string;
   address: string;
   patientType: PatientCategoryType;
@@ -43,6 +47,7 @@ export interface BookingQueueRecord {
   doctorInitials: string;
   doctorName: string;
   visitDate: string;
+  practiceStart?: string;
   sessionName: SessionName;
   complaint: string;
   bookingStatus: BookingStatus;
@@ -52,11 +57,27 @@ export interface BookingQueueRecord {
   checkedInLabel?: string;
   callCount: number;
   lastCalledTime?: string;
+  lastCalledAt?: number;
   calledByOfficer?: string;
+  currentQueueCode?: string;
+}
+
+export interface QueueCallResult {
+  bookingId: string;
+  queueCode: string;
+  patientName: string;
+  polyclinicName: string;
+  roomNumber: string;
+  callCount: number;
+  lastCalledAt: number;
+  lastCalledTime: string;
+  calledByOfficer: string;
 }
 
 export interface CallLogEntry {
   id: string;
+  bookingId: string;
+  canRecall: boolean;
   queueCode: string;
   patientName: string;
   polyclinicName: string;
@@ -67,8 +88,14 @@ export interface CallLogEntry {
   timeLabel: string;
 }
 
-export interface CreateBookingInput {
+export type CreateBookingInput = {
   patientType: PatientCategoryType;
+  polyclinicId: number;
+  visitDate: string;
+  sessionName: SessionName;
+  doctorInitials: string;
+  complaint: string;
+} & ({ useAccount: true } | {
   nik: string;
   medicalRecordNo: string;
   patientName: string;
@@ -76,9 +103,13 @@ export interface CreateBookingInput {
   gender: 'Laki-laki' | 'Perempuan';
   phone: string;
   address: string;
-  polyclinicId: number;
-  visitDate: string;
-  sessionName: SessionName;
-  doctorInitials: string;
-  complaint: string;
+});
+
+export interface CheckInPatientInput {
+  fullName: string;
+  nik: string;
+  birthDate: string;
+  gender: 'L' | 'P';
+  phone: string;
+  address: string;
 }
