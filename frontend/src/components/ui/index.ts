@@ -3,6 +3,8 @@ export type { BrandMarkProps } from './BrandMark';
 export { Button } from './Button';
 export type { ButtonProps, ButtonVariant, ButtonSize } from './Button';
 export { InputField } from './InputField';
+export { DatePicker } from './DatePicker';
+export type { DatePickerProps } from './DatePicker';
 export type { InputFieldProps } from './InputField';
 export { PasswordField } from './PasswordField';
 export type { PasswordFieldProps } from './PasswordField';

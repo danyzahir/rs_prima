@@ -1,5 +1,6 @@
 'use client';
 
+import { DatePicker } from '@/components/ui/DatePicker';
 import React, { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -190,18 +191,22 @@ export const RegisterFormPanel: React.FC = () => {
                 error={errors.nik}
               />
 
-              <InputField
+              <div>
+              <label htmlFor="register-birthdate" className="mb-[7px] block text-[12.5px] font-medium text-slate-700">Tanggal Lahir</label>
+              <DatePicker
                 id="register-birthdate"
                 name="birthDate"
-                type="date"
-                label="Tanggal Lahir"
                 value={birthDate}
-                onChange={(e) => {
-                  setBirthDate(e.target.value);
+                onChange={(value) => {
+                  setBirthDate(value);
                   clearError('birthDate');
                 }}
-                error={errors.birthDate}
+                aria-invalid={Boolean(errors.birthDate)}
+                aria-describedby={errors.birthDate ? 'register-birthdate-error' : undefined}
+                className="h-[46px] w-full rounded-[10px] border border-slate-300 bg-white px-3.5 text-[13.5px]"
               />
+              {errors.birthDate && <span id="register-birthdate-error" className="mt-[5px] block text-[11.5px] text-red-600">{errors.birthDate}</span>}
+              </div>
             </div>
 
             <div>

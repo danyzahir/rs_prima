@@ -1,5 +1,6 @@
 'use client';
 
+import { DatePicker } from '@/components/ui/DatePicker';
 import React, { useCallback, useMemo, useState } from 'react';
 import { AlertBanner, Button, Card, Pagination, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
@@ -391,11 +392,10 @@ export default function AdminPasienPage() {
               <div className="bk-fields-2">
                 <div className="dash-field">
                   <label htmlFor="pat-dob">Tanggal Lahir *</label>
-                  <input
+                  <DatePicker
                     id="pat-dob"
-                    type="date"
                     value={form.birthDate}
-                    onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+                    onChange={(value) => setForm({ ...form, birthDate: value })}
                     className="dash-input"
                     required
                   />

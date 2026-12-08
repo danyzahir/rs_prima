@@ -1,3 +1,4 @@
+import { DatePicker } from '@/components/ui/DatePicker';
 import { useState, type FormEvent } from 'react';
 import { Button, Card } from '@/components/ui';
 import type { BookingQueueRecord, CheckInPatientInput } from '../types/queue.types';
@@ -51,7 +52,7 @@ export function CheckInPatientModal({ booking, onConfirm, onClose }: CheckInPati
               <input name="nik" className="dash-input" inputMode="numeric" pattern="[0-9]{16}" required maxLength={16} />
             </label>
             <label className="dash-field">Tanggal Lahir
-              <input name="birthDate" className="dash-input" type="date" required max={todayInJakarta()} />
+              <DatePicker name="birthDate" className="dash-input" required max={todayInJakarta()} />
             </label>
           </div>
           <div className="bk-fields-2">

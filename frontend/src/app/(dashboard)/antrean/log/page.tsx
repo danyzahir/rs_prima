@@ -1,5 +1,6 @@
 'use client';
 
+import { DatePicker } from '@/components/ui/DatePicker';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Pagination, StatCard, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
@@ -132,18 +133,17 @@ export default function LogPanggilanPage() {
       </div>
 
       <Card className="log-filter-card">
-        <input
-          type="date"
+        <DatePicker
           value={date}
           max={todayInJakarta()}
           aria-label="Tanggal panggilan"
           className="dash-input log-select"
-          onChange={(e) => {
-            if (!e.target.value || e.target.value === date) return;
+          onChange={(value) => {
+            if (!value || value === date) return;
             setCallLogs([]);
             setLoading(true);
             setSyncError(false);
-            setDate(e.target.value);
+            setDate(value);
             setCurrentPage(1);
           }}
         />

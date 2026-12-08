@@ -1,5 +1,6 @@
 'use client';
 
+import { DatePicker } from '@/components/ui/DatePicker';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, Card, StatusBadge } from '@/components/ui';
@@ -242,11 +243,10 @@ export default function LoketBookingPage() {
             <div className="bk-fields-2-sub">
               <div className="dash-field">
                 <label htmlFor="bk-dob">Tanggal Lahir *</label>
-                <input
+                <DatePicker
                   id="bk-dob"
-                  type="date"
                   value={toInputDate(birthDate)}
-                  onChange={(e) => setBirthDate(toDisplayDate(e.target.value))}
+                  onChange={(value) => setBirthDate(toDisplayDate(value))}
                   className="dash-input"
                 />
               </div>
@@ -314,11 +314,10 @@ export default function LoketBookingPage() {
             </div>
             <div className="dash-field">
               <label htmlFor="bk-date">Tanggal Kunjungan *</label>
-              <input
+              <DatePicker
                 id="bk-date"
-                type="date"
                 value={toInputDate(visitDate)}
-                onChange={(e) => setVisitDate(toDisplayDate(e.target.value))}
+                onChange={(value) => setVisitDate(toDisplayDate(value))}
                 className="dash-input"
               />
             </div>
@@ -340,9 +339,9 @@ export default function LoketBookingPage() {
           <div className="dash-field bk-doctor-block">
             <label>Pilih Dokter Praktik *</label>
             {doctorsForPoli.length === 0 ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-medium text-amber-800">
+              <p role="status" className="text-[13px] font-medium text-amber-800">
                 Belum ada dokter praktik yang tersedia di poliklinik ini.
-              </div>
+              </p>
             ) : (
               <div className="doc-grid">
                 {doctorsForPoli.map((doc) => {
