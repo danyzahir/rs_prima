@@ -38,6 +38,20 @@ export interface MasterScheduleRecord {
   vipBooked: number;
   vipTotal: number;
   isActive: boolean;
+  repeatWeekly?: boolean;
+}
+
+export interface WeeklyPatternInput {
+  doctorInitials: string;
+  polyclinicName: string;
+  sessionName: SessionName;
+  timeRange: string;
+  weekStart: string;
+  weekdays: number[];
+  umumTotal: number;
+  vipTotal: number;
+  repeatWeekly: boolean;
+  replaceExisting: boolean;
 }
 
 export interface MasterPatientRecord {

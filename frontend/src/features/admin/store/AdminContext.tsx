@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@/components/ui';
 import { apiRequest } from '@/lib/apiClient';
 import type {
@@ -9,6 +9,7 @@ import type {
   MasterPolyclinicRecord,
   MasterScheduleRecord,
   MasterUserAccountRecord,
+  WeeklyPatternInput,
 } from '../types/admin.types';
 
 interface AdminContextValue {
@@ -21,7 +22,9 @@ interface AdminContextValue {
   toggleDoctorStatus: (id: string) => void;
   savePolyclinic: (record: Omit<MasterPolyclinicRecord, 'id'> & { id?: number }) => void;
   togglePolyclinicStatus: (id: number) => void;
-  saveSchedule: (record: Omit<MasterScheduleRecord, 'id'> & { id?: string }, endDate?: string) => Promise<boolean>;
+  saveSchedule: (record: Omit<MasterScheduleRecord, 'id' | 'practiceDate'> & { id?: string }, dates: string[]) => Promise<boolean>;
+  saveWeeklyPattern: (input: WeeklyPatternInput) => Promise<boolean>;
+  ensureWeekSchedules: (untilDate: string) => Promise<void>;
   toggleScheduleStatus: (id: string) => void;
   releaseVipQuota: (id: string) => void;
   savePatient: (record: Omit<MasterPatientRecord, 'id'> & { id?: string }) => void;
@@ -51,6 +54,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
   const [schedules, setSchedules] = useState<MasterScheduleRecord[]>([]);
   const [patients, setPatients] = useState<MasterPatientRecord[]>([]);
   const [users, setUsers] = useState<MasterUserAccountRecord[]>([]);
+  const ensuredUntilRef = useRef<string>('');
   const { showToast } = useToast();
 
   const loadAll = useCallback(async () => {
@@ -156,31 +160,64 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       });
   }
 
-  async function saveSchedule(record: Omit<MasterScheduleRecord, 'id'> & { id?: string }, endDate?: string) {
-    const isEdit = Boolean(record.id);
+  async function saveSchedule(record: Omit<MasterScheduleRecord, 'id' | 'practiceDate'> & { id?: string }, dates: string[]) {
     try {
-      if (!isEdit && endDate) {
-        const added = await apiRequest<MasterScheduleRecord[]>('/admin/schedules/range', {
-          method: 'POST',
-          body: JSON.stringify({ ...record, endDate }),
-        });
-        setSchedules((prev) => [...added, ...prev]);
-        showToast(`${added.length} jadwal praktik berhasil ditambahkan.`);
-      } else {
-        const path = isEdit ? `/admin/schedules/${record.id}` : '/admin/schedules';
-        const saved = await apiRequest<MasterScheduleRecord>(path, {
-          method: isEdit ? 'PUT' : 'POST',
-          body: JSON.stringify(record),
-        });
-        setSchedules((prev) => isEdit ? prev.map((s) => s.id === saved.id ? saved : s) : [saved, ...prev]);
-        showToast(isEdit ? `Jadwal ${saved.doctorName} berhasil diperbarui.` : `Jadwal ${saved.doctorName} berhasil ditambahkan.`);
-      }
+      const path = record.id ? `/admin/schedules/${record.id}/dates` : '/admin/schedules/dates';
+      const saved = await apiRequest<MasterScheduleRecord[]>(path, {
+        method: record.id ? 'PUT' : 'POST',
+        body: JSON.stringify({ ...record, dates }),
+      });
+      const savedIds = new Set(saved.map((schedule) => schedule.id));
+      setSchedules((prev) => [...saved, ...prev.filter((schedule) => !savedIds.has(schedule.id))]);
+      const untilQuery = ensuredUntilRef.current ? `?until=${encodeURIComponent(ensuredUntilRef.current)}` : '';
+      const refreshed = await apiRequest<MasterScheduleRecord[]>(`/admin/schedules${untilQuery}`).catch(() => null);
+      if (refreshed) setSchedules(refreshed);
+      showToast(`${saved.length} jadwal praktik berhasil disimpan.`);
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.', { tone: 'warning' });
       return false;
     }
   }
+
+  async function saveWeeklyPattern(input: WeeklyPatternInput) {
+    try {
+      const saved = await apiRequest<MasterScheduleRecord[]>('/admin/schedules/weekly-pattern', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      const untilQuery = ensuredUntilRef.current ? `?until=${encodeURIComponent(ensuredUntilRef.current)}` : '';
+      const refreshed = await apiRequest<MasterScheduleRecord[]>(`/admin/schedules${untilQuery}`).catch(() => null);
+      if (refreshed) {
+        setSchedules(refreshed);
+      } else if (Array.isArray(saved)) {
+        const savedIds = new Set(saved.map((s) => s.id));
+        setSchedules((prev) => [...saved, ...prev.filter((s) => !savedIds.has(s.id))]);
+      }
+      showToast(
+        saved.length === 0
+          ? 'Pola jadwal mingguan sesi tersebut berhasil dikosongkan.'
+          : input.repeatWeekly
+            ? `Pola mingguan (${saved.length} hari/minggu) disimpan & otomatis berlaku di minggu-minggu berikutnya.`
+            : `Jadwal minggu ini (${saved.length} hari) berhasil disimpan.`,
+      );
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal menyimpan pola mingguan.', { tone: 'warning' });
+      return false;
+    }
+  }
+
+  const ensureWeekSchedules = useCallback(async (untilDate: string) => {
+    if (!untilDate || untilDate <= ensuredUntilRef.current) return;
+    ensuredUntilRef.current = untilDate;
+    const refreshed = await apiRequest<MasterScheduleRecord[]>(
+      `/admin/schedules?until=${encodeURIComponent(untilDate)}`,
+    ).catch(() => null);
+    if (Array.isArray(refreshed)) {
+      setSchedules(refreshed);
+    }
+  }, []);
 
   function toggleScheduleStatus(id: string) {
     const target = schedules.find((s) => s.id === id);
@@ -292,13 +329,15 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       savePolyclinic,
       togglePolyclinicStatus,
       saveSchedule,
+      saveWeeklyPattern,
+      ensureWeekSchedules,
       toggleScheduleStatus,
       releaseVipQuota,
       savePatient,
       saveUser,
       toggleUserStatus,
     }),
-    [doctors, polyclinics, schedules, patients, users],
+    [doctors, polyclinics, schedules, patients, users, ensureWeekSchedules],
   );
 
   return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
