@@ -228,6 +228,12 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
     expires_at  TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS weekly_schedule_rules (
+    source_schedule_id BIGINT PRIMARY KEY REFERENCES schedules(id),
+    umum_total INT NOT NULL CHECK (umum_total >= 0),
+    vip_total INT NOT NULL CHECK (vip_total >= 0)
+);
+
 -- Seed kategori pasien wajib (UMUM & VIP)
 INSERT INTO patient_categories (uid, code, name, is_vip, description)
 VALUES

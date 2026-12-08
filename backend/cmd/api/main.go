@@ -68,6 +68,7 @@ func main() {
 	passwordReset := usecase.NewPasswordReset(userRepo, hasher, sendResetEmail, cfg.FrontendOrigin)
 	go passwordReset.Run(ctx, func() { log.Print("gagal memproses email pemulihan akun") })
 	adminRepo := postgres.NewAdminRepository(pool, hasher)
+	go refreshWeeklySchedules(ctx, adminRepo)
 	if err := bootstrapAdmin(ctx, userRepo, adminRepo); err != nil {
 		log.Fatalf("gagal menyiapkan admin: %v", err)
 	}
@@ -105,6 +106,24 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown error: %v", err)
+	}
+}
+
+func refreshWeeklySchedules(ctx context.Context, admin *postgres.AdminRepository) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		refreshCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err := admin.RefreshWeeklySchedules(refreshCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("gagal menyiapkan jadwal praktik mingguan: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

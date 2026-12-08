@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,6 +85,7 @@ type AdminScheduleDTO struct {
 	VIPBooked      int    `json:"vipBooked"`
 	VIPTotal       int    `json:"vipTotal"`
 	IsActive       bool   `json:"isActive"`
+	RepeatWeekly   bool   `json:"repeatWeekly"`
 }
 
 type AdminRepository struct {
@@ -533,6 +535,20 @@ func (r *AdminRepository) ToggleDoctorStatus(ctx context.Context, uid string) (b
 
 // --- SCHEDULES & QUOTAS ---
 
+var errSundayPractice = errors.New("Hari Minggu libur praktik. Pilih Senin sampai Sabtu.")
+
+func practiceDateForAdmin(raw string) (string, error) {
+	date, err := bookingDate(raw)
+	if err != nil {
+		return "", fmt.Errorf("tanggal praktik tidak valid")
+	}
+	parsed, _ := time.Parse(time.DateOnly, date)
+	if parsed.Weekday() == time.Sunday {
+		return "", errSundayPractice
+	}
+	return date, nil
+}
+
 func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) ([]AdminScheduleDTO, error) {
 	const query = `
 		SELECT s.uid, d.initials, d.full_name, d.specialization, p.name, p.room_number,
@@ -540,12 +556,23 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 		       TO_CHAR(s.start_time, 'HH24:MI'), TO_CHAR(s.end_time, 'HH24:MI'),
 		       s.is_active,
 		       COALESCE(qu.booked_count, 0), COALESCE(qu.total_quota, 0),
-		       COALESCE(qv.booked_count, 0), COALESCE(qv.total_quota, 0)
+		       COALESCE(qv.booked_count, 0), COALESCE(qv.total_quota, 0),
+		       EXISTS (
+		           SELECT 1
+		           FROM weekly_schedule_rules wr
+		           JOIN schedules src ON src.id = wr.source_schedule_id
+		           WHERE src.doctor_id = s.doctor_id
+		             AND src.start_time = s.start_time
+		             AND EXTRACT(ISODOW FROM src.practice_date) = EXTRACT(ISODOW FROM s.practice_date)
+		             AND s.practice_date >= src.practice_date
+		             AND src.is_active = TRUE
+		             AND src.is_deleted = FALSE
+		       )
 		FROM schedules s
 		JOIN doctors d ON d.id = s.doctor_id
 		JOIN polyclinics p ON p.id = s.polyclinic_id
 		LEFT JOIN schedule_quotas qu ON qu.schedule_id = s.id AND qu.patient_type = 'UMUM' AND qu.is_deleted = FALSE
-		LEFT JOIN schedule_quotas qv ON qv.schedule_id = s.id AND qv.patient_type = 'VIP' AND qv.is_deleted = FALSE
+		LEFT JOIN schedule_quotas qv ON qv.schedule_id = s.id AND qv.patient_type = 'VIP' AND qu.is_deleted = FALSE
 		WHERE s.is_deleted = FALSE
 		  AND (NOT $1 OR (s.is_active AND d.is_active AND p.is_active AND NOT d.is_deleted AND NOT p.is_deleted))
 		ORDER BY s.id DESC`
@@ -562,7 +589,7 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 		if err := rows.Scan(
 			&item.ID, &item.DoctorInitials, &item.DoctorName, &item.Specialization, &item.PolyclinicName, &item.RoomShort,
 			&item.PracticeDate, &startHM, &endHM, &item.IsActive,
-			&item.UMUMBooked, &item.UMUMTotal, &item.VIPBooked, &item.VIPTotal,
+			&item.UMUMBooked, &item.UMUMTotal, &item.VIPBooked, &item.VIPTotal, &item.RepeatWeekly,
 		); err != nil {
 			return nil, err
 		}
@@ -574,9 +601,9 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 }
 
 func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleDTO) (*AdminScheduleDTO, error) {
-	date, err := bookingDate(req.PracticeDate)
+	date, err := practiceDateForAdmin(req.PracticeDate)
 	if err != nil {
-		return nil, fmt.Errorf("tanggal praktik tidak valid")
+		return nil, err
 	}
 	items, err := r.createSchedules(ctx, req, []string{date})
 	if err != nil {
@@ -593,9 +620,190 @@ func (r *AdminRepository) CreateScheduleRange(ctx context.Context, req AdminSche
 	}
 	dates := make([]string, 0, 7)
 	for date := start; !date.After(end); date = date.AddDate(0, 0, 1) {
-		dates = append(dates, date.Format(time.DateOnly))
+		if date.Weekday() != time.Sunday {
+			dates = append(dates, date.Format(time.DateOnly))
+		}
+	}
+	if len(dates) == 0 {
+		return nil, errSundayPractice
 	}
 	return r.createSchedules(ctx, req, dates)
+}
+
+// SaveScheduleDates applies one doctor's session and quota to the selected dates.
+func (r *AdminRepository) SaveScheduleDates(ctx context.Context, uid string, req AdminScheduleDTO, selected []string) ([]AdminScheduleDTO, error) {
+	if len(selected) == 0 {
+		return nil, fmt.Errorf("pilih setidaknya satu tanggal praktik")
+	}
+	if req.UMUMTotal < 0 || req.UMUMTotal > 100 || req.VIPTotal < 0 || req.VIPTotal > 50 {
+		return nil, fmt.Errorf("kuota UMUM harus 0–100 dan kuota VIP 0–50")
+	}
+	dates := make([]string, 0, len(selected))
+	seen := make(map[string]bool, len(selected))
+	for _, raw := range selected {
+		date, err := practiceDateForAdmin(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[date] {
+			seen[date] = true
+			dates = append(dates, date)
+		}
+	}
+	slices.Sort(dates)
+	req.UMUMBooked, req.VIPBooked = 0, 0
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if uid == "" {
+		items, err := createSchedulesInTx(ctx, tx, req, dates)
+		if err != nil {
+			return nil, err
+		}
+		if err := applyWeeklyRules(ctx, tx, items, req.RepeatWeekly); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return items, nil
+	}
+
+	var scheduleID, doctorID, poliID int64
+	if err := tx.QueryRow(ctx, `
+		SELECT s.id, d.id, p.id, d.initials, d.full_name, d.specialization, p.name, p.room_number
+		FROM schedules s JOIN doctors d ON d.id=s.doctor_id JOIN polyclinics p ON p.id=s.polyclinic_id
+		WHERE s.uid=$1 AND NOT s.is_deleted FOR UPDATE OF d`, uid,
+	).Scan(&scheduleID, &doctorID, &poliID, &req.DoctorInitials, &req.DoctorName, &req.Specialization, &req.PolyclinicName, &req.RoomShort); err != nil {
+		return nil, err
+	}
+	var originalDate string
+	if err := tx.QueryRow(ctx, `SELECT practice_date::text FROM schedules WHERE id=$1 FOR UPDATE`, scheduleID).Scan(&originalDate); err != nil {
+		return nil, err
+	}
+	dateToUpdate := originalDate
+	if !seen[originalDate] {
+		var booked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bookings WHERE schedule_id=$1 AND NOT is_deleted AND booking_status<>'CANCELLED')`, scheduleID).Scan(&booked); err != nil {
+			return nil, err
+		}
+		if booked {
+			// An omitted booked slot stays in place. Save the selection as additional slots.
+			dateToUpdate = ""
+		} else {
+			dateToUpdate = dates[0]
+		}
+	}
+	items := make([]AdminScheduleDTO, 0, len(dates))
+	if dateToUpdate != "" {
+		req.PracticeDate = dateToUpdate
+		updated, err := updateSchedule(ctx, tx, uid, req, doctorID)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *updated)
+	}
+	if len(dates) > len(items) {
+		umumCatID, vipCatID, err := scheduleCategoryIDs(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
+		for _, date := range dates {
+			if date == dateToUpdate {
+				continue
+			}
+			item := req
+			item.PracticeDate = date
+			if err := insertScheduleWithQuotas(ctx, tx, &item, doctorID, poliID, umumCatID, vipCatID, startHM, endHM); err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+		}
+	}
+	if err := applyWeeklyRules(ctx, tx, items, req.RepeatWeekly); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// RepeatScheduleWeek copies active slots into the following week with fresh quotas.
+func (r *AdminRepository) RepeatScheduleWeek(ctx context.Context, startDate string) ([]AdminScheduleDTO, error) {
+	start, err := time.Parse(time.DateOnly, strings.TrimSpace(startDate))
+	if err != nil {
+		return nil, fmt.Errorf("tanggal awal minggu tidak valid")
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `
+		SELECT s.uid,d.id,p.id,d.initials,d.full_name,d.specialization,p.name,p.room_number,
+		       s.practice_date::text,TO_CHAR(s.start_time,'HH24:MI'),TO_CHAR(s.end_time,'HH24:MI'),
+		       qu.category_id,qv.category_id,qu.total_quota,qv.total_quota
+		FROM schedules s JOIN doctors d ON d.id=s.doctor_id JOIN polyclinics p ON p.id=s.polyclinic_id
+		JOIN schedule_quotas qu ON qu.schedule_id=s.id AND qu.patient_type='UMUM' AND NOT qu.is_deleted AND qu.is_active
+		JOIN schedule_quotas qv ON qv.schedule_id=s.id AND qv.patient_type='VIP' AND NOT qv.is_deleted AND qv.is_active
+		WHERE s.practice_date BETWEEN $1::date AND $1::date+6
+		  AND EXTRACT(ISODOW FROM s.practice_date) <> 7
+		  AND s.is_active AND NOT s.is_deleted AND d.is_active AND NOT d.is_deleted AND p.is_active AND NOT p.is_deleted
+		ORDER BY d.id,s.practice_date,s.start_time
+		FOR UPDATE OF s,d,p,qu,qv`, start.Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
+	type slot struct {
+		item                              AdminScheduleDTO
+		doctorID, poliID, umumCat, vipCat int64
+		start, end                        string
+	}
+	var source []slot
+	for rows.Next() {
+		var s slot
+		if err = rows.Scan(&s.item.ID, &s.doctorID, &s.poliID, &s.item.DoctorInitials, &s.item.DoctorName, &s.item.Specialization, &s.item.PolyclinicName, &s.item.RoomShort, &s.item.PracticeDate, &s.start, &s.end, &s.umumCat, &s.vipCat, &s.item.UMUMTotal, &s.item.VIPTotal); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		source = append(source, s)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(source) == 0 {
+		return nil, fmt.Errorf("belum ada jadwal aktif pada minggu ini")
+	}
+	added := make([]AdminScheduleDTO, 0, len(source))
+	for _, s := range source {
+		date, err := time.Parse(time.DateOnly, s.item.PracticeDate)
+		if err != nil {
+			return nil, err
+		}
+		s.item.PracticeDate = date.AddDate(0, 0, 7).Format(time.DateOnly)
+		var exists bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schedules WHERE doctor_id=$1 AND practice_date=$2::date AND start_time=$3::time AND NOT is_deleted)`, s.doctorID, s.item.PracticeDate, s.start).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists {
+			continue
+		}
+		s.item.IsActive = true
+		if err = insertScheduleWithQuotas(ctx, tx, &s.item, s.doctorID, s.poliID, s.umumCat, s.vipCat, s.start, s.end); err != nil {
+			return nil, err
+		}
+		added = append(added, s.item)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return added, nil
 }
 
 func (r *AdminRepository) createSchedules(ctx context.Context, req AdminScheduleDTO, dates []string) ([]AdminScheduleDTO, error) {
@@ -604,7 +812,17 @@ func (r *AdminRepository) createSchedules(ctx context.Context, req AdminSchedule
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	items, err := createSchedulesInTx(ctx, tx, req, dates)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
+func createSchedulesInTx(ctx context.Context, tx pgx.Tx, req AdminScheduleDTO, dates []string) ([]AdminScheduleDTO, error) {
 	var doctorID, poliID int64
 	var doctorActive bool
 	if err := tx.QueryRow(ctx, `SELECT id, COALESCE(polyclinic_id, 0), is_active FROM doctors WHERE UPPER(initials) = UPPER($1) AND is_deleted = FALSE LIMIT 1 FOR UPDATE`, strings.TrimSpace(req.DoctorInitials)).Scan(&doctorID, &poliID, &doctorActive); err != nil {
@@ -631,12 +849,9 @@ func (r *AdminRepository) createSchedules(ctx context.Context, req AdminSchedule
 	}
 
 	startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
-	var umumCatID, vipCatID int64
-	if err := tx.QueryRow(ctx, `
-		SELECT umum.id, vip.id FROM patient_categories umum CROSS JOIN patient_categories vip
-		WHERE umum.code = 'UMUM' AND vip.code = 'VIP' AND NOT umum.is_deleted AND NOT vip.is_deleted`,
-	).Scan(&umumCatID, &vipCatID); err != nil {
-		return nil, fmt.Errorf("kategori kuota praktik belum tersedia: %w", err)
+	umumCatID, vipCatID, err := scheduleCategoryIDs(ctx, tx)
+	if err != nil {
+		return nil, err
 	}
 	items := make([]AdminScheduleDTO, 0, len(dates))
 	for _, date := range dates {
@@ -647,11 +862,21 @@ func (r *AdminRepository) createSchedules(ctx context.Context, req AdminSchedule
 		}
 		items = append(items, item)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
 	return items, nil
 }
+
+func scheduleCategoryIDs(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
+	var umum, vip int64
+	if err := tx.QueryRow(ctx, `
+		SELECT umum.id, vip.id FROM patient_categories umum CROSS JOIN patient_categories vip
+		WHERE umum.code = 'UMUM' AND vip.code = 'VIP' AND NOT umum.is_deleted AND NOT vip.is_deleted`,
+	).Scan(&umum, &vip); err != nil {
+		return 0, 0, fmt.Errorf("kategori kuota praktik belum tersedia: %w", err)
+	}
+	return umum, vip, nil
+}
+
+var ErrScheduleConflict = errors.New("Jadwal sudah ada")
 
 func checkScheduleSlot(ctx context.Context, tx pgx.Tx, doctorID int64, date, startHM, excludedUID string) error {
 	var duplicateExists bool
@@ -667,7 +892,7 @@ func checkScheduleSlot(ctx context.Context, tx pgx.Tx, doctorID int64, date, sta
 		return err
 	}
 	if duplicateExists {
-		return fmt.Errorf("jadwal dokter pada tanggal %s dan sesi %s sudah ada", date, inferSessionName(startHM))
+		return fmt.Errorf("%w untuk dokter ini pada %s pukul %s WIB. Buka jadwal yang ada untuk mengubahnya.", ErrScheduleConflict, date, startHM)
 	}
 	return nil
 }
@@ -707,9 +932,9 @@ func insertScheduleWithQuotas(ctx context.Context, tx pgx.Tx, req *AdminSchedule
 }
 
 func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req AdminScheduleDTO) (*AdminScheduleDTO, error) {
-	practiceDate, err := bookingDate(req.PracticeDate)
+	practiceDate, err := practiceDateForAdmin(req.PracticeDate)
 	if err != nil {
-		return nil, fmt.Errorf("tanggal praktik tidak valid")
+		return nil, err
 	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -717,7 +942,6 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 	}
 	defer tx.Rollback(ctx)
 
-	startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
 	var doctorID int64
 	if err := tx.QueryRow(ctx, `
 		SELECT d.id FROM schedules s JOIN doctors d ON d.id = s.doctor_id
@@ -725,7 +949,20 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 	).Scan(&doctorID); err != nil {
 		return nil, err
 	}
-	if err := checkScheduleSlot(ctx, tx, doctorID, practiceDate, startHM, uid); err != nil {
+	req.PracticeDate = practiceDate
+	updated, err := updateSchedule(ctx, tx, uid, req, doctorID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func updateSchedule(ctx context.Context, tx pgx.Tx, uid string, req AdminScheduleDTO, doctorID int64) (*AdminScheduleDTO, error) {
+	startHM, endHM := parseTimeRange(req.TimeRange, req.SessionName)
+	if err := checkScheduleSlot(ctx, tx, doctorID, req.PracticeDate, startHM, uid); err != nil {
 		return nil, err
 	}
 	var scheduleID int64
@@ -734,7 +971,7 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 		SET practice_date = $1::date, start_time = $2::time, end_time = $3::time, is_active = $4, updated_at = NOW()
 		WHERE uid = $5 AND is_deleted = FALSE
 		RETURNING id`,
-		practiceDate, startHM, endHM, req.IsActive, uid,
+		req.PracticeDate, startHM, endHM, req.IsActive, uid,
 	).Scan(&scheduleID); err != nil {
 		return nil, err
 	}
@@ -751,11 +988,14 @@ func (r *AdminRepository) UpdateSchedule(ctx context.Context, uid string, req Ad
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(booked_count) FILTER(WHERE patient_type='UMUM'),0),
+		       COALESCE(MAX(booked_count) FILTER(WHERE patient_type='VIP'),0)
+		FROM schedule_quotas WHERE schedule_id=$1 AND NOT is_deleted`, scheduleID,
+	).Scan(&req.UMUMBooked, &req.VIPBooked); err != nil {
 		return nil, err
 	}
 	req.ID = uid
-	req.PracticeDate = practiceDate
 	req.TimeRange = fmt.Sprintf("%s - %s WIB", startHM, endHM)
 	req.SessionName = inferSessionName(startHM)
 	return &req, nil
