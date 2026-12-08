@@ -16,6 +16,7 @@ import { MobileBerandaTab } from '@/features/mobile/components/MobileBerandaTab'
 import { MobileBookingTab } from '@/features/mobile/components/MobileBookingTab';
 import { MobileBottomNav } from '@/features/mobile/components/MobileBottomNav';
 import { MobileJadwalView } from '@/features/mobile/components/MobileJadwalView';
+import { MobileLayananGrid } from '@/features/mobile/components/MobileLayananGrid';
 import {
   MobileCancelBookingModal,
   MobileNotificationModal,
@@ -23,6 +24,7 @@ import {
   MobileQrZoomModal,
 } from '@/features/mobile/components/MobileModals';
 import { MobileRiwayatView } from '@/features/mobile/components/MobileRiwayatView';
+import { MobileTopHeader } from '@/features/mobile/components/MobileTopHeader';
 import {
   CANCEL_REASONS,
   getInitials,
@@ -60,7 +62,6 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const [session, setSession] = useState(initialUser);
   const [savingBooking, setSavingBooking] = useState(false);
 
-  const [homeSearch, setHomeSearch] = useState('');
   const [riwayatFilter, setRiwayatFilter] = useState<'ALL' | 'AKTIF' | 'SELESAI'>('ALL');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
 
@@ -70,7 +71,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const [visitDate, setVisitDate] = useState(() => toDisplayDate(todayInJakarta()));
   const [sessionName, setSessionName] = useState<SessionName>('PAGI');
   const [complaint, setComplaint] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{ field: 'complaint' | 'form'; message: string } | null>(null);
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
@@ -114,7 +115,6 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const visitInputDate = toInputDate(visitDate);
   const today = todayInJakarta();
   const weekEnd = addDaysToInputDate(today, 6);
-  const todaySchedules = schedules.filter((s) => s.isActive && toInputDate(s.practiceDate) === today);
   const scheduledDoctors = new Set(schedules.filter((s) => s.isActive &&
     s.polyclinicName === selectedPoli?.name && toInputDate(s.practiceDate) === visitInputDate &&
     s.sessionName === sessionName).map((s) => s.doctorInitials));
@@ -122,13 +122,6 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const selectedDoctor =
     doctorsForPoli.find((d) => d.initials === doctorInitials) || doctorsForPoli[0] || null;
 
-  const homeQuery = homeSearch.trim().toLowerCase();
-  const homeClinics = polyclinics.flatMap((clinic) => {
-    const clinicMatches = [clinic.name, clinic.roomNumber].some((value) => value.toLowerCase().includes(homeQuery));
-    const schedule = todaySchedules.find((s) => s.polyclinicName === clinic.name &&
-      (clinicMatches || s.doctorName.toLowerCase().includes(homeQuery)));
-    return schedule ? [{ clinic, schedule }] : [];
-  });
   const weekSchedules = schedules.filter((schedule) => {
     const date = toInputDate(schedule.practiceDate);
     return schedule.isActive && date >= today && date <= weekEnd;
@@ -213,7 +206,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
       return;
     }
     if (!complaint.trim()) {
-      setFormError('Mohon isi keluhan medis awal Anda.');
+      setFormError({ field: 'complaint', message: 'Mohon isi keluhan medis awal Anda.' });
       return;
     }
     setSavingBooking(true);
@@ -232,7 +225,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
       setTab('beranda');
       setSubView('antrean');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Gagal membuat booking.');
+      setFormError({ field: 'form', message: err instanceof Error ? err.message : 'Gagal membuat booking.' });
     } finally {
       setSavingBooking(false);
     }
@@ -302,6 +295,20 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
     <div className="min-h-screen bg-slate-200/80 flex justify-center sm:py-6">
       <div className="relative w-full max-w-[420px] min-h-screen sm:min-h-[844px] sm:max-h-[860px] bg-[#f4f7f6] sm:rounded-[38px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto pb-28">
+          {subView === 'layanan' && (
+            <>
+              <MobileTopHeader
+                title="Semua Layanan"
+                unreadNotifCount={unreadNotifCount}
+                onBack={() => openTab('beranda')}
+                onOpenNotif={() => setNotifOpen(true)}
+              />
+              <div className="p-4">
+                <MobileLayananGrid onOpenTab={openTab} expanded />
+              </div>
+            </>
+          )}
+
           {subView === 'jadwal' && (
             <MobileJadwalView
               dateRange={`${toDisplayDate(today)} – ${toDisplayDate(weekEnd)}`}
@@ -344,16 +351,11 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
           {subView === 'main' && tab === 'beranda' && (
             <MobileBerandaTab
               displayName={displayName}
-              homeSearch={homeSearch}
-              onChangeSearch={setHomeSearch}
               unreadNotifCount={unreadNotifCount}
               onOpenNotif={() => setNotifOpen(true)}
               activeBookings={activeBookings}
-              homeClinics={homeClinics}
-              scheduleNotice={scheduleNotice}
               onSelectTicket={setSelectedTicketId}
               onOpenTab={openTab}
-              onSelectPoliForBooking={(poliId, initials, session) => bookSchedule(poliId, initials, session, today)}
             />
           )}
 
@@ -362,7 +364,8 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
               unreadNotifCount={unreadNotifCount}
               onOpenNotif={() => setNotifOpen(true)}
               onBack={() => openTab('beranda')}
-              formError={formError}
+              formError={formError?.field === 'form' ? formError.message : null}
+              complaintError={formError?.field === 'complaint' ? formError.message : null}
               saving={savingBooking}
               patientType={patientType}
               onChangePatientType={setPatientType}
@@ -380,7 +383,10 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
               sessionName={sessionName}
               onChangeSessionName={setSessionName}
               complaint={complaint}
-              onChangeComplaint={setComplaint}
+              onChangeComplaint={(value) => {
+                setComplaint(value);
+                if (value.trim() && formError?.field === 'complaint') setFormError(null);
+              }}
               estCode={estCode}
               remainingQuota={quota.remaining}
               bookingUnavailable={bookingUnavailable}

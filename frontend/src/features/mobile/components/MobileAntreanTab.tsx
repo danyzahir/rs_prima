@@ -1,5 +1,5 @@
 import React from 'react';
-import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
+import type { BookingQueueRecord, QueueStatus } from '@/features/queue/types/queue.types';
 import { getStatusBadge } from '../types';
 import { QrCodeSvg } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
@@ -13,6 +13,48 @@ interface MobileAntreanTabProps {
   onOpenBooking: () => void;
   onOpenRiwayat: () => void;
   onZoomQr?: () => void;
+}
+
+const QUEUE_STEPS: { status: QueueStatus; label: string }[] = [
+  { status: 'WAITING', label: 'Booking' },
+  { status: 'CHECKED_IN', label: 'Check-in' },
+  { status: 'CALLED', label: 'Dipanggil' },
+  { status: 'DONE', label: 'Selesai' },
+];
+
+function QueueProgress({ status }: { status: QueueStatus }) {
+  const current = QUEUE_STEPS.findIndex((step) => step.status === status);
+  if (current < 0) return null;
+
+  return (
+    <ol aria-label="Alur antrean" className="grid grid-cols-4 border-b border-slate-200 pb-3">
+      {QUEUE_STEPS.map((step, index) => {
+        const isCurrent = index === current;
+        const isComplete = index < current || status === 'DONE';
+        return (
+          <li key={step.status} aria-current={isCurrent ? 'step' : undefined}
+            className="relative flex min-w-0 flex-col items-center gap-1.5 text-center">
+            {index < QUEUE_STEPS.length - 1 && (
+              <span aria-hidden="true"
+                className={`absolute left-1/2 -right-1/2 top-[11px] h-0.5 ${index < current ? 'bg-teal-600' : 'bg-slate-200'}`}
+              />
+            )}
+            <span aria-hidden="true"
+              className={`relative z-10 grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                isCurrent ? 'bg-[#065f46] text-white' : isComplete ? 'bg-emerald-100 text-[#065f46]' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {isComplete ? '✓' : index + 1}
+            </span>
+            <span className={`text-xs leading-tight ${isCurrent ? 'font-bold text-[#065f46]' : 'font-medium text-slate-600'}`}>
+              {step.label}
+              {index < current && <span className="sr-only">, sudah dilalui</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
@@ -101,6 +143,8 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
                 {getStatusBadge(activeTicket).label}
               </span>
             </div>
+
+            {activeTicket.bookingStatus !== 'CANCELLED' && <QueueProgress status={activeTicket.queueStatus} />}
 
             <div className="divide-y divide-slate-200 text-[12.5px]">
               {activeTicket.counterNumber && activeTicket.bookingStatus === 'BOOKED' && (

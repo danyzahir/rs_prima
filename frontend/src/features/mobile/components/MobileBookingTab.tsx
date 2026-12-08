@@ -1,3 +1,4 @@
+import { DatePicker } from '@/components/ui/DatePicker';
 import React from 'react';
 import type {
   DoctorItem,
@@ -14,6 +15,7 @@ interface MobileBookingTabProps {
   onOpenNotif: () => void;
   onBack: () => void;
   formError: string | null;
+  complaintError: string | null;
   saving: boolean;
   patientType: PatientCategoryType;
   onChangePatientType: (t: PatientCategoryType) => void;
@@ -40,6 +42,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
   onOpenNotif,
   onBack,
   formError,
+  complaintError,
   saving,
   patientType,
   onChangePatientType,
@@ -71,9 +74,9 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
 
     <div className="px-4 pt-4">
       {formError && (
-        <div className="mb-3 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[12.5px] font-semibold text-rose-700">
+        <p role="status" className="mb-3 text-[12.5px] font-semibold text-rose-700">
           {formError}
-        </div>
+        </p>
       )}
 
       <form
@@ -144,11 +147,10 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
               <label htmlFor="booking-date" className="block text-[12px] font-bold text-slate-800 mb-1">
                 Tanggal Kunjungan *
               </label>
-              <input
+              <DatePicker
                 id="booking-date"
-                type="date"
                 value={toInputDate(visitDate)}
-                onChange={(e) => onChangeVisitDate(toDisplayDate(e.target.value))}
+                onChange={(value) => onChangeVisitDate(toDisplayDate(value))}
                 className="w-full h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-[12.5px] font-medium text-slate-800 outline-none focus:border-[#0d9488]"
               />
             </div>
@@ -179,7 +181,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
               )}
             </div>
             {bookingUnavailable && (
-              <p role="status" className="rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-600">
+              <p role="status" className="text-[12px] text-slate-600">
                 {bookingUnavailable}
               </p>
             )}
@@ -215,16 +217,25 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
           </div>
 
           <div>
-            <label className="block text-[12px] font-bold text-slate-800 mb-1">
+            <label htmlFor="booking-complaint" className="block text-[12px] font-bold text-slate-800 mb-1">
               Keluhan Medis Awal *
             </label>
             <textarea
+              id="booking-complaint"
               rows={2}
               value={complaint}
               onChange={(e) => onChangeComplaint(e.target.value)}
+              aria-required="true"
+              aria-invalid={Boolean(complaintError)}
+              aria-describedby={complaintError ? 'booking-complaint-error' : undefined}
               placeholder="Contoh: Kontrol tekanan darah rutin dan keluhan nyeri lambung..."
               className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-[12.5px] text-slate-800 outline-none focus:border-[#0d9488]"
             />
+            {complaintError && (
+              <p id="booking-complaint-error" role="alert" className="mt-1 text-[12.5px] font-semibold text-rose-700">
+                {complaintError}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-[1fr_1.6fr] gap-2.5 pt-1">

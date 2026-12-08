@@ -5,7 +5,7 @@ import type {
   PolyclinicItem,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { toDisplayDate } from '@/features/queue/utils/patientValidation';
+import { toInputDate } from '@/features/queue/utils/patientValidation';
 import { ChevronRightIcon } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
 
@@ -26,6 +26,17 @@ interface MobileJadwalViewProps {
   onBookSchedule: (poliId: number, docInitials: string, session: SessionName, date: string) => void;
 }
 
+const PRACTICE_DAY_FORMAT = new Intl.DateTimeFormat('id-ID', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'Asia/Jakarta',
+});
+
+function formatPracticeDay(date: string) {
+  return PRACTICE_DAY_FORMAT.format(new Date(toInputDate(date)));
+}
+
 export function MobileJadwalView({
   dateRange,
   unreadNotifCount,
@@ -39,14 +50,20 @@ export function MobileJadwalView({
 }: MobileJadwalViewProps) {
   const [selectedInitials, setSelectedInitials] = useState<string | null>(null);
   const [sessionFilter, setSessionFilter] = useState<'ALL' | SessionName>('ALL');
+  const [search, setSearch] = useState('');
   const schedulesByDoctor = new Map<string, MasterScheduleRecord[]>();
   for (const schedule of schedules) {
     const doctorSchedules = schedulesByDoctor.get(schedule.doctorInitials);
     if (doctorSchedules) doctorSchedules.push(schedule);
     else schedulesByDoctor.set(schedule.doctorInitials, [schedule]);
   }
-  const doctors = [...schedulesByDoctor.values()].map(([firstSchedule]) => firstSchedule)
-    .sort((a, b) => a.doctorName.localeCompare(b.doctorName, 'id'));
+  const query = search.trim().toLowerCase();
+  const doctorGroups = [...schedulesByDoctor.values()]
+    .filter((group) => !query || group.some((slot) =>
+      [slot.doctorName, slot.polyclinicName, slot.specialization].some((field) => field.toLowerCase().includes(query)),
+    ))
+    .sort(([a], [b]) => a.doctorName.localeCompare(b.doctorName, 'id'));
+  const visibleSlots = doctorGroups.reduce((total, group) => total + group.length, 0);
   const selectedSchedules = selectedInitials ? schedulesByDoctor.get(selectedInitials) : undefined;
   const filteredSchedules = selectedSchedules?.filter((schedule) => sessionFilter === 'ALL' || schedule.sessionName === sessionFilter) ?? [];
 
@@ -66,34 +83,57 @@ export function MobileJadwalView({
       />
 
       <div className="px-4 pt-4 space-y-3.5">
+        {!selectedSchedules && (
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Cari dokter atau poli"
+            placeholder="Cari dokter atau poli"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-teal-700 focus:outline-none"
+          />
+        )}
         {scheduleNotice || schedules.length === 0 ? (
-          <p role="status" className="bg-white rounded-2xl border border-slate-200 p-5 text-center text-[13px] text-slate-500">
+          <p role="status" className="text-[13px] text-slate-500">
             {scheduleNotice ?? 'Belum ada jadwal praktik dalam tujuh hari ke depan.'}
           </p>
+        ) : !selectedSchedules && doctorGroups.length === 0 ? (
+          <p role="status" className="text-[13px] text-slate-600">Tidak ada dokter atau poli yang cocok.</p>
         ) : !selectedSchedules ? (
-          <ul className="space-y-2.5">
-            {doctors.map((doctor) => (
-              <li key={doctor.doctorInitials}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedInitials(doctor.doctorInitials);
-                    setSessionFilter('ALL');
-                  }}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-sm hover:border-teal-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-[14px] font-extrabold text-slate-900">{doctor.doctorName}</span>
-                    <span className="mt-1 block text-[12px] text-slate-600">
-                      {doctor.specialization && doctor.specialization !== doctor.polyclinicName && `${doctor.specialization} • `}
-                      {doctor.polyclinicName}
+          <>
+            <p className="flex items-baseline gap-2 px-1 text-xs text-slate-600">
+              <strong className="font-bold text-slate-900">{doctorGroups.length} dokter</strong>
+              <span aria-hidden="true">·</span>
+              <span>{visibleSlots} sesi praktik</span>
+            </p>
+            <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+              {doctorGroups.map(([first, ...otherSessions]) => (
+                <li key={first.doctorInitials} className="first:[&>button]:rounded-t-2xl last:[&>button]:rounded-b-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedInitials(first.doctorInitials);
+                      setSessionFilter('ALL');
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-bold leading-snug text-slate-900">
+                        {first.doctorName}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-slate-600">{first.polyclinicName}</span>
+                      <span className="mt-1.5 block text-xs font-semibold tabular-nums text-[#065f46]">
+                        <time dateTime={toInputDate(first.practiceDate)}>{formatPracticeDay(first.practiceDate)}</time>
+                        {' · '}{first.timeRange}
+                      </span>
                     </span>
-                  </span>
-                  <ChevronRightIcon className="h-4 w-4 shrink-0 text-teal-700" />
-                </button>
-              </li>
-            ))}
-          </ul>
+                    <span className="shrink-0 text-xs font-medium tabular-nums text-slate-600">{otherSessions.length + 1} sesi</span>
+                    <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-500" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
           <>
             <div className="bg-white rounded-xl p-1 border border-slate-200 grid grid-cols-4 gap-1">
@@ -117,53 +157,46 @@ export function MobileJadwalView({
               })}
             </div>
 
-            <div className="relative pl-5 space-y-3">
-              <div className="absolute left-[7px] top-3 bottom-3 w-[3px] bg-slate-300 rounded-full" />
-              {filteredSchedules.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 text-center text-[13px] text-slate-500">
+            {filteredSchedules.length === 0 ? (
+                <p role="status" className="text-[13px] text-slate-500">
                   Belum ada jadwal praktik untuk sesi ini dalam tujuh hari ke depan.
-                </div>
-              ) : (
-                filteredSchedules.map((sch) => {
+                </p>
+            ) : (
+              <ol className="space-y-2.5">
+                {filteredSchedules.map((sch) => {
                   const poli = polyclinics.find((p) => p.name === sch.polyclinicName);
                   const qStat = getQuotaStats('UMUM', sch.doctorInitials, sch.practiceDate, sch.sessionName);
                   return (
-                    <div key={sch.id} className="relative">
-                      <span className="absolute -left-5 top-4 w-4 h-4 rounded-full bg-emerald-50 border-2 border-white flex items-center justify-center shadow-sm">
-                        <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                      </span>
-                      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-extrabold text-[#065f46]">
-                            {toDisplayDate(sch.practiceDate)} • {sch.timeRange}
-                          </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-gradient-to-r from-[#065f46] via-[#0d9488] to-[#10b981] text-white">
-                            {sch.sessionName}
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-slate-500 mt-0.5">
-                          {poli?.name || sch.polyclinicName} • {poli?.roomNumber || sch.roomShort}
-                        </p>
-                        <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
-                          <span className="text-[11.5px] font-semibold text-slate-600">
-                            Kuota {qStat.booked}/{qStat.total}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={!poli}
-                            onClick={() => poli && onBookSchedule(poli.id, sch.doctorInitials, sch.sessionName, sch.practiceDate)}
-                            className="px-3 py-1 rounded-lg bg-gradient-to-r from-[#065f46] via-[#0d9488] to-[#10b981] text-white text-[11.5px] font-bold inline-flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                          >
-                            <span>Booking</span>
-                            <ChevronRightIcon className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                    <li key={sch.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <time dateTime={toInputDate(sch.practiceDate)} className="text-sm font-bold text-slate-900">
+                          {formatPracticeDay(sch.practiceDate)}
+                        </time>
+                        <span className="shrink-0 text-xs font-semibold capitalize text-[#065f46]">
+                          {sch.sessionName.toLowerCase()}
+                        </span>
                       </div>
-                    </div>
+                      <p className="mt-1 text-xs font-medium tabular-nums text-slate-700">{sch.timeRange}</p>
+                      <p className="mt-1 break-words text-xs text-slate-600">
+                        {poli?.name || sch.polyclinicName} · {poli?.roomNumber || sch.roomShort}
+                      </p>
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <span className="text-xs text-slate-600">Kuota umum {qStat.booked}/{qStat.total} terisi</span>
+                        <button
+                          type="button"
+                          disabled={!poli}
+                          onClick={() => poli && onBookSchedule(poli.id, sch.doctorInitials, sch.sessionName, sch.practiceDate)}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#065f46] px-3 text-xs font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
+                        >
+                          Booking
+                          <ChevronRightIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
                   );
-                })
-              )}
-            </div>
+                })}
+              </ol>
+            )}
           </>
         )}
       </div>

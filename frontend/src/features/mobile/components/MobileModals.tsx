@@ -1,3 +1,4 @@
+import { DatePicker } from '@/components/ui/DatePicker';
 import React from 'react';
 import type { PatientIdentity } from '@/features/auth/types/auth.types';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
@@ -229,7 +230,7 @@ export const MobileProfileModal: React.FC<{
         </button>
       </div>
       {profNotice && (
-        <p className="text-[12px] font-semibold text-rose-600 bg-rose-50 px-3 py-2 rounded-lg">
+        <p role="status" className="text-[12px] font-semibold text-rose-600">
           {profNotice}
         </p>
       )}
@@ -266,11 +267,11 @@ export const MobileProfileModal: React.FC<{
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className="block min-w-0 text-[11.5px] font-bold text-slate-600">
+        <label className="flex min-w-0 flex-col gap-1 text-[11.5px] font-bold text-slate-600">
           Tanggal Lahir
-          <input type="date" value={identity.birthDate} max={todayInJakarta()}
-            onChange={(e) => onChangeIdentity({ ...identity, birthDate: e.target.value })}
-            className="mt-1 w-full h-10 rounded-xl border border-slate-300 px-2 text-[12.5px]"
+          <DatePicker value={identity.birthDate} max={todayInJakarta()}
+            onChange={(value) => onChangeIdentity({ ...identity, birthDate: value })}
+            className="w-full h-10 rounded-xl border border-slate-300 px-2 text-[12.5px]"
           />
         </label>
         <label className="block text-[11.5px] font-bold text-slate-600">

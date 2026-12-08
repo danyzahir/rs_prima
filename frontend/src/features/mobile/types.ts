@@ -1,7 +1,7 @@
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
 
 export type MobileTab = 'beranda' | 'booking' | 'akun';
-export type SubView = 'main' | 'jadwal' | 'riwayat' | 'antrean';
+export type SubView = 'main' | 'layanan' | 'jadwal' | 'riwayat' | 'antrean';
 
 export const CANCEL_REASONS = [
   'Berhalangan hadir / jadwal mendadak',

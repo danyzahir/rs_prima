@@ -3,7 +3,7 @@ import { BellIcon, ChevronLeftIcon } from './MobileIcons';
 
 interface MobileTopHeaderProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onBack: () => void;
   onOpenNotif: () => void;
   unreadNotifCount: number;
@@ -28,7 +28,7 @@ export const MobileTopHeader: React.FC<MobileTopHeaderProps> = ({
       </button>
       <div className="min-w-0">
         <h1 className="text-[16px] font-extrabold text-slate-900 truncate leading-tight">{title}</h1>
-        <p className="text-[11.5px] text-slate-500 truncate">{subtitle}</p>
+        {subtitle && <p className="text-[11.5px] text-slate-500 truncate">{subtitle}</p>}
       </div>
     </div>
     <button
