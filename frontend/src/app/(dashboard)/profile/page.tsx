@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, Card, StatusBadge, useToast } from '@/components/ui';
 import {
+  clearOperationalSession,
   getOperationalSession,
   saveOperationalSession,
   SESSION_CHANGE_EVENT,
@@ -18,6 +20,7 @@ function getInitials(name: string): string {
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const { showToast } = useToast();
   const [session, setSession] = useState(() => getOperationalSession());
   const [fullName, setFullName] = useState(session?.fullName ?? '');
@@ -61,6 +64,11 @@ export default function ProfilePage() {
           ...(password ? { password } : {}),
         }),
       });
+      if (password) {
+        clearOperationalSession();
+        router.replace('/login?passwordChanged=1');
+        return;
+      }
       saveOperationalSession(updated);
       setSession(updated);
       setPassword('');

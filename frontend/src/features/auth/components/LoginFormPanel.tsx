@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertBanner, Button, InputField, PasswordField } from '@/components/ui';
@@ -25,6 +25,13 @@ const ALLOWED_REDIRECT_PATHS = new Set([
 
 export const LoginFormPanel: React.FC = () => {
   const router = useRouter();
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  const [patientRequired, setPatientRequired] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setPasswordChanged(params.get('passwordChanged') === '1');
+    setPatientRequired(params.get('patientRequired') === '1');
+  }, []);
   const {
     identifier,
     setIdentifier,
@@ -68,6 +75,8 @@ export const LoginFormPanel: React.FC = () => {
 
         <form onSubmit={(e) => handleSubmit(e, onSuccess)} className="flex flex-col" noValidate>
           {formNotice && <AlertBanner tone={formNotice.type}>{formNotice.message}</AlertBanner>}
+          {passwordChanged && !formNotice && <AlertBanner tone="success">Kata sandi berhasil diubah. Masuk kembali dengan kata sandi baru.</AlertBanner>}
+          {patientRequired && !formNotice && <AlertBanner tone="error">Masuk dengan akun pasien untuk melanjutkan booking.</AlertBanner>}
 
           <div className="flex flex-col gap-[18px]">
             <InputField

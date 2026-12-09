@@ -147,7 +147,12 @@ func (r *userRepository) Create(ctx context.Context, user *domain.User) error {
 
 	return nil
 }
-func (r *userRepository) IssuePasswordReset(ctx context.Context, email string, digest []byte, expires time.Time) (bool, error) {
+func (r *userRepository) IssuePasswordReset(ctx context.Context, email string, digest []byte, expires time.Time, deliver func() error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	const query = `
 		INSERT INTO password_reset_tokens (user_id, email, token_hash, created_at, expires_at)
 		SELECT id, email, $2, NOW(), $3
@@ -157,8 +162,15 @@ func (r *userRepository) IssuePasswordReset(ctx context.Context, email string, d
 		    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
 		WHERE password_reset_tokens.created_at <= NOW() - INTERVAL '1 minute'
 		   OR password_reset_tokens.email <> EXCLUDED.email`
-	result, err := r.pool.Exec(ctx, query, email, digest, expires)
-	return result.RowsAffected() == 1, err
+	result, err := tx.Exec(ctx, query, email, digest, expires)
+	if err != nil || result.RowsAffected() == 0 {
+		return err
+	}
+	// Keep the previous link valid until SMTP accepts the replacement email.
+	if err := deliver(); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *userRepository) PasswordResetValid(ctx context.Context, digest []byte) (bool, error) {

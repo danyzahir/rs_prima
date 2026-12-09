@@ -18,7 +18,7 @@ var (
 )
 
 type passwordResetRepository interface {
-	IssuePasswordReset(context.Context, string, []byte, time.Time) (bool, error)
+	IssuePasswordReset(context.Context, string, []byte, time.Time, func() error) error
 	PasswordResetValid(context.Context, []byte) (bool, error)
 	ConsumePasswordReset(context.Context, []byte, string) (bool, error)
 }
@@ -70,12 +70,10 @@ func (r *PasswordReset) sendReset(ctx context.Context, email string) error {
 		return err
 	}
 	digest := sha256.Sum256(secret[:])
-	issued, err := r.repo.IssuePasswordReset(ctx, email, digest[:], time.Now().Add(20*time.Minute))
-	if err != nil || !issued {
-		return err
-	}
 	link := r.frontendOrigin + "/reset-password#token=" + base64.RawURLEncoding.EncodeToString(secret[:])
-	return r.send(ctx, email, link)
+	return r.repo.IssuePasswordReset(ctx, email, digest[:], time.Now().Add(20*time.Minute), func() error {
+		return r.send(ctx, email, link)
+	})
 }
 
 func (r *PasswordReset) Reset(ctx context.Context, token, password string) error {
