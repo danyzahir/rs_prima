@@ -33,11 +33,13 @@ export interface MasterScheduleRecord {
   practiceDate: string;
   sessionName: SessionName;
   timeRange: string;
+  bookingClosesAt?: number;
   umumBooked: number;
   umumTotal: number;
   vipBooked: number;
   vipTotal: number;
   isActive: boolean;
+  bookingClosed?: boolean;
   repeatWeekly?: boolean;
 }
 

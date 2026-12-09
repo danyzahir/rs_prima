@@ -938,6 +938,7 @@ export default function AdminJadwalPage() {
                                     <span>VIP <strong>{slot.vipBooked}/{slot.vipTotal}</strong></span>
                                   </div>
                                   {!slot.isActive && <span className="yc-event-inactive">Nonaktif</span>}
+                                  {slot.isActive && slot.bookingClosed && <span className="yc-event-inactive">Booking ditutup</span>}
                                 </button>
                               );
                             })}
@@ -1068,6 +1069,7 @@ export default function AdminJadwalPage() {
               <div className="yc-editor-body">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="yc-editor-label">Waktu &amp; Hari Praktik</span>
+                  {(!editingSlot || applyScope === 'WEEKLY_PATTERN') && (
                   <button
                     type="button"
                     className="yc-repeat-toggle"
@@ -1083,6 +1085,7 @@ export default function AdminJadwalPage() {
                     </svg>
                     <span>{repeatWeekly ? 'Ulangi Mingguan' : 'Sekali Minggu'}</span>
                   </button>
+                  )}
                 </div>
 
                 <select
@@ -1164,7 +1167,7 @@ export default function AdminJadwalPage() {
                 ) : (
                   <span className="text-[11.5px] font-bold text-slate-600">
                     {FULL_DATE_FMT.format(utcDate(form.practiceDate))} ·{' '}
-                    {repeatWeekly ? 'Berulang tiap minggu di hari ini' : 'Khusus tanggal ini saja'}
+                    Perubahan untuk tanggal ini saja
                   </span>
                 )}
               </div>
@@ -1196,7 +1199,7 @@ export default function AdminJadwalPage() {
                     <input
                       id="yc-umum-input"
                       type="number"
-                      min={0}
+                      min={applyScope === 'SINGLE_DATE' ? (editingSlot?.umumBooked ?? 0) : 0}
                       max={100}
                       required
                       value={form.umumTotal}
@@ -1209,7 +1212,7 @@ export default function AdminJadwalPage() {
                     <input
                       id="yc-vip-input"
                       type="number"
-                      min={0}
+                      min={applyScope === 'SINGLE_DATE' ? (editingSlot?.vipBooked ?? 0) : 0}
                       max={50}
                       required
                       value={form.vipTotal}
@@ -1221,7 +1224,7 @@ export default function AdminJadwalPage() {
 
                 {editingSlot && (
                   <div className="yc-editor-quick-actions">
-                    {editingSlot.isActive && editingSlot.vipTotal > editingSlot.vipBooked && (
+                    {editingSlot.isActive && !editingSlot.bookingClosed && editingSlot.vipTotal > editingSlot.vipBooked && (
                       <button
                         type="button"
                         className="yc-quick-chip"

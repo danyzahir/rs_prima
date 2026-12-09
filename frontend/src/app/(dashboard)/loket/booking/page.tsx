@@ -12,7 +12,10 @@ import type {
   SessionName,
 } from '@/features/queue/types/queue.types';
 import {
+  BOOKING_CLOSED_MESSAGE,
+  isBookingClosed,
   sanitizeDigits,
+  todayInJakarta,
   toDisplayDate,
   toInputDate,
   validateNik,
@@ -88,9 +91,11 @@ export default function LoketBookingPage() {
     };
 
   const quota = getQuotaStats(patientType, selectedDoctor.initials, visitDate, sessionName);
+  const pastVisitDate = toInputDate(visitDate) < todayInJakarta();
+  const bookingClosed = pastVisitDate || isBookingClosed(quota.bookingClosesAt);
   const progressPct = quota.total > 0 ? Math.round((quota.booked / quota.total) * 100) : 0;
   const estQueueCode =
-    doctorsForPoli.length > 0 ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName) : '-';
+    doctorsForPoli.length > 0 && !bookingClosed ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName) : '-';
 
   function handlePoliChange(nextId: number) {
     setPolyclinicId(nextId);
@@ -102,6 +107,10 @@ export default function LoketBookingPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pastVisitDate || isBookingClosed(quota.bookingClosesAt)) {
+      setSavedNotice(BOOKING_CLOSED_MESSAGE);
+      return;
+    }
     if (doctorsForPoli.length === 0) {
       setSavedNotice('Poliklinik yang dipilih belum memiliki dokter praktik.');
       return;
@@ -130,6 +139,11 @@ export default function LoketBookingPage() {
 
   async function handleConfirmSave() {
     if (saving) return;
+    if (pastVisitDate || isBookingClosed(quota.bookingClosesAt)) {
+      setConfirmOpen(false);
+      setSavedNotice(BOOKING_CLOSED_MESSAGE);
+      return;
+    }
     setSaving(true);
     try {
       const created = await createBooking({
@@ -385,7 +399,7 @@ export default function LoketBookingPage() {
         <Card className="booking-summary-card">
           <div className="quota-head">
             <h3>Kuota Sesi Praktik</h3>
-            <span className="quota-status">{quota.remaining > 0 ? 'Tersedia' : 'Penuh'}</span>
+            <span className="quota-status">{bookingClosed ? 'Sesi berakhir' : quota.remaining > 0 ? 'Tersedia' : 'Penuh'}</span>
           </div>
 
           <div className="quota-numbers">
@@ -443,10 +457,11 @@ export default function LoketBookingPage() {
               variant="primary"
               size="md"
               fullWidth
-              disabled={quota.remaining <= 0 || doctorsForPoli.length === 0}
+              disabled={bookingClosed || quota.remaining <= 0 || doctorsForPoli.length === 0}
             >
               {doctorsForPoli.length === 0
                 ? 'Dokter Poliklinik Belum Tersedia'
+                : bookingClosed ? 'Sesi Praktik Sudah Berakhir'
                 : quota.remaining > 0
                   ? 'Simpan & Cetak Nomor Antrean'
                   : `Kuota ${patientType} Penuh`}
