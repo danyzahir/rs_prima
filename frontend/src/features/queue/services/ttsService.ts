@@ -46,7 +46,22 @@ export function buildAnnouncementText(
   return `Nomor antrean, ${spokenCode}, silakan menuju ${opts.polyclinicName}, ${opts.roomNumber}.`;
 }
 
-export async function playHospitalChime(): Promise<void> {
+let currentAnnouncement: AbortController | undefined;
+
+function waitForAnnouncement(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+async function playHospitalChime(signal: AbortSignal): Promise<void> {
   if (typeof window === 'undefined') return;
   const AudioCtx =
     window.AudioContext ||
@@ -71,7 +86,7 @@ export async function playHospitalChime(): Promise<void> {
       osc.start(start);
       osc.stop(start + 0.48);
     });
-    await new Promise((r) => setTimeout(r, 900));
+    await waitForAnnouncement(900, signal);
     await ctx.close().catch(() => {});
   } catch {
     // Ignore audio context autoplay errors silently
@@ -79,6 +94,8 @@ export async function playHospitalChime(): Promise<void> {
 }
 
 export function stopTtsSpeech(): void {
+  currentAnnouncement?.abort();
+  currentAnnouncement = undefined;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -130,41 +147,45 @@ export async function speakAnnouncement(
 ): Promise<void> {
   if (typeof window === 'undefined') return;
   stopTtsSpeech();
-  if (opts.playBell) {
-    await playHospitalChime();
-  }
-  if (!('speechSynthesis' in window)) return;
+  const controller = new AbortController();
+  currentAnnouncement = controller;
+  try {
+    const { signal } = controller;
+    if (opts.playBell) await playHospitalChime(signal);
+    if (signal.aborted || !('speechSynthesis' in window)) return;
+    const voices = await getVoicesReady();
+    if (signal.aborted) return;
 
-  const voices = await getVoicesReady();
-  const idVoices = voices
-    .filter((v) => v.lang.toLowerCase().startsWith('id'))
-    .sort((a, b) => scoreFemaleIndonesianVoice(b) - scoreFemaleIndonesianVoice(a));
+    const idVoices = voices
+      .filter((v) => v.lang.toLowerCase().startsWith('id'))
+      .sort((a, b) => scoreFemaleIndonesianVoice(b) - scoreFemaleIndonesianVoice(a));
+    const selectedVoice = voices.find((v) => v.name === opts.voiceName) ?? idVoices[0];
 
-  const selectedVoice =
-    (opts.voiceName && opts.voiceName !== 'AUTO_FEMALE'
-      ? voices.find((v) => v.name === opts.voiceName)
-      : null) ||
-    idVoices[0] ||
-    null;
+    function speakSingle() {
+      return new Promise<void>((resolve) => {
+        const finish = () => {
+          signal.removeEventListener('abort', finish);
+          resolve();
+        };
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'id-ID';
+        utter.rate = Math.min(1.5, Math.max(0.6, opts.rate));
+        const isKnownMaleFallback = selectedVoice && /andika|ardi/i.test(selectedVoice.name);
+        utter.pitch = isKnownMaleFallback ? 1.22 : 1.04;
+        if (selectedVoice) utter.voice = selectedVoice;
+        utter.onend = finish;
+        utter.onerror = finish;
+        signal.addEventListener('abort', finish, { once: true });
+        window.speechSynthesis.speak(utter);
+      });
+    }
 
-  const speakSingle = () =>
-    new Promise<void>((resolve) => {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'id-ID';
-      utter.rate = Math.min(1.5, Math.max(0.6, opts.rate));
-      // Gentle female hospital announcer pitch if fallback male SAPI voice is the only OS voice
-      const isKnownMaleFallback =
-        selectedVoice && /andika|ardi/i.test(selectedVoice.name);
-      utter.pitch = isKnownMaleFallback ? 1.22 : 1.04;
-      if (selectedVoice) utter.voice = selectedVoice;
-      utter.onend = () => resolve();
-      utter.onerror = () => resolve();
-      window.speechSynthesis.speak(utter);
-    });
-
-  await speakSingle();
-  if (opts.repeatTwice) {
-    await new Promise((r) => setTimeout(r, 350));
     await speakSingle();
+    if (opts.repeatTwice && !signal.aborted) {
+      await waitForAnnouncement(350, signal);
+      if (!signal.aborted) await speakSingle();
+    }
+  } finally {
+    if (currentAnnouncement === controller) currentAnnouncement = undefined;
   }
 }

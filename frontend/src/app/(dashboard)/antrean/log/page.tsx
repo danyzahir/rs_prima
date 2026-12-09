@@ -4,7 +4,6 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Pagination, StatCard, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
-import { getOperationalSession, SESSION_CHANGE_EVENT } from '@/features/auth/utils/sessionStorage';
 import {
   buildAnnouncementText,
   speakAnnouncement,
@@ -17,7 +16,7 @@ import { useQueueStore } from '@/features/queue/store/QueueContext';
 const PAGE_SIZE = 10;
 
 export default function LogPanggilanPage() {
-  const { polyclinics, callQueueItem } = useQueueStore();
+  const { callQueueItem } = useQueueStore();
   const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
   const [date, setDate] = useState(todayInJakarta);
   const [reload, setReload] = useState(0);
@@ -57,7 +56,6 @@ export default function LogPanggilanPage() {
 
   const [search, setSearch] = useState('');
   const [roomFilter, setRoomFilter] = useState('ALL');
-  const [lockedRoom, setLockedRoom] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -68,27 +66,7 @@ export default function LogPanggilanPage() {
     }, []),
   );
 
-  useEffect(() => {
-    const syncRoom = () => {
-      const sess = getOperationalSession();
-      if (sess?.role === 'PERAWAT' && sess.polyclinicId) {
-        const matched = polyclinics.find((p) => p.id === sess.polyclinicId);
-        setLockedRoom(matched?.roomNumber ?? null);
-        if (matched) setRoomFilter(matched.roomNumber);
-      } else {
-        setLockedRoom(null);
-      }
-    };
-    syncRoom();
-    window.addEventListener(SESSION_CHANGE_EVENT, syncRoom);
-    return () => window.removeEventListener(SESSION_CHANGE_EVENT, syncRoom);
-  }, [polyclinics]);
-
-  const rooms = useMemo(() => {
-    const values = callLogs.map((l) => l.roomNumber);
-    if (lockedRoom) values.push(lockedRoom);
-    return Array.from(new Set(values)).sort();
-  }, [callLogs, lockedRoom]);
+  const rooms = useMemo(() => [...new Set(callLogs.map((entry) => entry.roomNumber))].sort(), [callLogs]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -159,7 +137,6 @@ export default function LogPanggilanPage() {
         />
         <select
           value={roomFilter}
-          disabled={Boolean(lockedRoom)}
           onChange={(e) => {
             setRoomFilter(e.target.value);
             setCurrentPage(1);
@@ -218,6 +195,7 @@ export default function LogPanggilanPage() {
                   <td className="td-strong">{row.patientName}</td>
                   <td>
                     {row.polyclinicName} • {row.roomNumber}
+                    {row.destinationRecorded === false && <span className="block text-xs text-slate-500">Ruangan saat ini</span>}
                   </td>
                   <td>Ke-{row.callNumber}</td>
                   <td>

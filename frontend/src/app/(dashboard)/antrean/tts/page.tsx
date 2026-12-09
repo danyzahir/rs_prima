@@ -10,11 +10,15 @@ import {
   speakAnnouncement,
   stopTtsSpeech,
 } from '@/features/queue/services/ttsService';
-import type { QueueCallResult } from '@/features/queue/types/queue.types';
+import type { BookingQueueRecord, QueueCallResult } from '@/features/queue/types/queue.types';
 import { todayInJakarta } from '@/features/queue/utils/patientValidation';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 
 const PAGE_SIZE = 10;
+
+function isPracticeStarted(booking: BookingQueueRecord, now: number) {
+  return !booking.practiceStart || Date.parse(`${booking.visitDate}T${booking.practiceStart}:00+07:00`) <= now;
+}
 
 export default function PanelPanggilTtsPage() {
   const {
@@ -68,6 +72,7 @@ export default function PanelPanggilTtsPage() {
   const [callPending, setCallPending] = useState(false);
   const callLock = useRef(false);
   const today = todayInJakarta();
+  const now = Date.now();
 
   const poliCounts = useMemo(() => {
     const map: Record<number, number> = {};
@@ -110,7 +115,7 @@ export default function PanelPanggilTtsPage() {
   }, [bookings, selectedPoliId, search, today]);
 
   const canCallNext = bookings.some((b) => b.polyclinicId === selectedPoliId &&
-    b.visitDate === today && b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CHECKED_IN');
+    b.visitDate === today && b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CHECKED_IN' && isPracticeStarted(b, now));
 
   const totalPages = Math.max(1, Math.ceil(readyListForPoli.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -141,8 +146,11 @@ export default function PanelPanggilTtsPage() {
   async function triggerSpeak(text: string) {
     if (!text) return;
     setIsSpeaking(true);
-    await speakAnnouncement(text, { rate, playBell, repeatTwice, voiceName });
-    setIsSpeaking(false);
+    try {
+      await speakAnnouncement(text, { rate, playBell, repeatTwice, voiceName });
+    } finally {
+      setIsSpeaking(false);
+    }
   }
 
   async function announceCall(send: () => Promise<QueueCallResult | null>) {
@@ -237,6 +245,7 @@ export default function PanelPanggilTtsPage() {
               {paginatedReadyList.length > 0 ? (
                 <div className="tts-cards-grid">
                   {paginatedReadyList.map((item) => {
+                    const waitingForSession = item.queueStatus === 'CHECKED_IN' && !isPracticeStarted(item, now);
                     const isSelected = activeItemForPoli?.id === item.id;
                     return (
                       <Card key={item.id} highlighted={isSelected} className="checkin-card">
@@ -272,7 +281,7 @@ export default function PanelPanggilTtsPage() {
                         </div>
 
                         <div className="checkin-code-row">
-                          <span>{item.callCount > 0 ? 'Sudah dipanggil' : 'Siap dipanggil'}</span>
+                          <span>{waitingForSession ? `Praktik mulai ${item.practiceStart} WIB` : item.callCount > 0 ? 'Sudah dipanggil' : 'Siap dipanggil'}</span>
                           <span>{item.patientType === 'VIP' ? 'Antrean VIP' : 'Suara Wanita RS'}</span>
                         </div>
 
@@ -290,7 +299,7 @@ export default function PanelPanggilTtsPage() {
                             type="button"
                             variant="primary"
                             size="sm"
-                            disabled={callPending}
+                            disabled={callPending || waitingForSession}
                             onClick={() => announceCall(() => callQueueItem(item.id))}
                           >
                             Panggil (TTS)

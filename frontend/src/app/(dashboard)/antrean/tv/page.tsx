@@ -1,72 +1,40 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { apiRequest } from '@/lib/apiClient';
+import type { MouseEvent } from 'react';
+import { QueueTvBoard } from '@/features/queue/components/QueueTvBoard';
 
-interface TVRoom {
-  id: number;
-  polyclinicName: string;
-  roomNumber: string;
-  queueCode: string;
+function openTvWindow(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const display = window.open('', '_blank', 'popup,width=1280,height=720');
+  if (!display) return;
+  event.preventDefault();
+  display.opener = null;
+  display.location.replace(event.currentTarget.href);
 }
 
 export default function DisplayTvMonitorPage() {
-  const [rooms, setRooms] = useState<TVRoom[] | null>(null);
-  const [offline, setOffline] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    let pending = false;
-
-    async function refresh() {
-      if (pending || document.visibilityState !== 'visible') return;
-      pending = true;
-      try {
-        const data = await apiRequest<TVRoom[]>('/queue/tv', { signal: AbortSignal.timeout(12000) });
-        if (active) {
-          setRooms(data);
-          setOffline(false);
-        }
-      } catch {
-        if (active) setOffline(true);
-      } finally {
-        pending = false;
-      }
-    }
-
-    void refresh();
-    const timer = window.setInterval(refresh, 5000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, []);
-
   return (
-    <main className="flex min-h-dvh flex-col gap-6 bg-[#f0f7f6] p-6 md:p-10">
-      <h1 className="text-3xl font-bold text-[#0d5c63] md:text-4xl">Antrean RS Prima</h1>
-      {offline ? (
-        <p role="status" className="text-2xl text-slate-700">Koneksi terputus. Menunggu data antrean.</p>
-      ) : !rooms?.length ? (
-        <p role="status" className="text-2xl text-slate-700">
-          {rooms ? 'Belum ada ruangan yang tersedia.' : 'Memuat antrean…'}
-        </p>
-      ) : (
-        <div className={`grid flex-1 auto-rows-fr gap-5 ${rooms.length > 1 ? 'md:grid-cols-2 xl:grid-cols-3' : ''}`}>
-          {rooms.map((room) => (
-            <section key={room.id} className="tv-stage" aria-label={`${room.polyclinicName ?? ''} ${room.roomNumber}`.trim()}>
-              <div className="tv-stage-content min-w-0">
-                <div className="tv-big-code">{room.queueCode || '—'}</div>
-                <h2 className="mt-2 text-2xl font-bold break-words md:text-4xl">{room.polyclinicName || room.roomNumber}</h2>
-                {room.polyclinicName && <p className="mt-1 text-xl font-semibold text-teal-50 md:text-3xl">{room.roomNumber}</p>}
-                {!room.queueCode && <p className="mt-2 text-lg text-teal-50">Belum ada antrean dipanggil</p>}
-              </div>
-            </section>
-          ))}
+    <section aria-labelledby="tv-display-title" className="space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+        <div>
+          <h1 id="tv-display-title" className="text-xl font-extrabold text-slate-900">Display TV Antrean</h1>
+          <p className="mt-1 text-sm text-slate-600">Geser jendela Mode TV ke layar yang tersambung.</p>
         </div>
-      )}
-    </main>
+        <a
+          href="/antrean/tv/display"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={openTvWindow}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#065f46] to-[#0d9488] px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+        >
+          <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="13" rx="2" />
+            <path d="M8 21h8m-4-4v4" />
+          </svg>
+          Buka Mode TV
+        </a>
+      </header>
+      <QueueTvBoard />
+    </section>
   );
 }

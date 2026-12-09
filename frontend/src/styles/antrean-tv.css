@@ -55,12 +55,26 @@
   align-items: stretch;
 }
 
+.tv-room {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.tv-room-layout {
+  display: grid;
+  height: 100%;
+  gap: 20px;
+}
+
 .tv-stage {
   position: relative;
+  isolation: isolate;
   border-radius: 20px;
   background: linear-gradient(142deg, #042f2e 0%, #0d5c63 52%, #0f766e 100%);
   color: #ffffff;
-  padding: clamp(32px, 5vw, 56px) 28px;
+  min-width: 0;
+  min-height: 264px;
+  padding: clamp(24px, 4vw, 64px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -69,25 +83,27 @@
   box-shadow: 0 10px 28px rgba(4, 47, 46, 0.22);
 }
 
-.tv-tri {
+.tv-stage::before,
+.tv-stage::after {
+  content: '';
   position: absolute;
-  border: 2px solid rgba(94, 234, 212, 0.14);
-  transform: rotate(22deg);
+  right: 0;
+  bottom: 0;
   pointer-events: none;
 }
 
-.tv-tri-1 {
-  width: 140px;
-  height: 140px;
-  top: 28px;
-  right: 28px;
+.tv-stage::before {
+  width: 36%;
+  height: 64%;
+  background: rgba(153, 246, 228, 0.13);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
-.tv-tri-2 {
-  width: 110px;
-  height: 110px;
-  bottom: 36px;
-  left: 32px;
+.tv-stage::after {
+  width: 25%;
+  height: 39%;
+  background: rgba(4, 47, 46, 0.28);
+  clip-path: polygon(60% 0, 100% 100%, 0 100%);
 }
 
 .tv-stage-content {
@@ -96,21 +112,160 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.tv-call-meta {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #99f6e4;
+.tv-stage-label {
+  font-size: clamp(1rem, 1.55cqi, 1.75rem);
+  font-weight: 650;
+  color: #ccfbf1;
 }
 
 .tv-big-code {
-  margin-top: 12px;
-  font-size: clamp(56px, 7vw, 92px);
+  margin-top: 10px;
+  font-size: clamp(3rem, 7.1cqi, 10rem);
   font-weight: 800;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-room--presentation .tv-big-code {
+  font-size: clamp(3.25rem, 8cqi, 11rem);
+}
+
+.tv-stage-waiting {
+  font-size: clamp(2rem, 4.3cqi, 6rem);
+  font-weight: 800;
+  line-height: 1.06;
+  max-width: 11ch;
+}
+
+.tv-stage-clinic {
+  margin-top: clamp(12px, 1.4cqi, 26px);
+  font-size: clamp(1.5rem, 2.85cqi, 3.6rem);
+  font-weight: 750;
+  line-height: 1.15;
+}
+
+.tv-stage-room {
+  margin-top: 7px;
+  color: #ccfbf1;
+  font-size: clamp(1.12rem, 2.05cqi, 2.55rem);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tv-nurse-portrait {
+  display: none;
+}
+
+.tv-next-panel {
+  min-width: 0;
+  border: 1px solid #cfe3df;
+  border-radius: 20px;
+  background: #ffffff;
+  padding: clamp(18px, 2.2cqi, 40px);
+}
+
+.tv-next-panel h3 {
+  font-size: clamp(1.4rem, 2.2cqi, 2.7rem);
+  font-weight: 800;
+  line-height: 1.2;
+  color: #064e46;
+}
+
+.tv-next-list {
+  display: grid;
+  gap: 12px;
+  margin-top: clamp(16px, 2cqi, 34px);
+  list-style: none;
+}
+
+.tv-next-list li {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.4cqi, 26px);
+  min-height: clamp(54px, 5.5cqi, 100px);
+  padding: 8px clamp(12px, 1.5cqi, 28px);
+  border-radius: 14px;
+  background: #f0f7f6;
+  color: #073e38;
+}
+
+.tv-next-list li:first-child {
+  background: #dcf5ec;
+}
+
+.tv-next-list li span {
+  flex-shrink: 0;
+  min-width: 1.6em;
+  text-align: center;
+  color: #426660;
+  font-size: clamp(1rem, 1.35cqi, 1.7rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-next-list li strong {
+  font-size: clamp(1.6rem, 2.8cqi, 3.3rem);
+  font-weight: 800;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-stage-session,
+.tv-next-session {
+  display: block;
+  margin-top: 4px;
+  font-weight: 650;
+}
+
+.tv-stage-session {
+  font-size: clamp(1rem, 1.8cqi, 2rem);
+}
+
+.tv-next-session {
+  color: #426660;
+  font-size: clamp(0.82rem, 1.1cqi, 1.3rem);
+}
+
+.tv-next-empty {
+  margin-top: 18px;
+  font-size: clamp(1rem, 1.3cqi, 1.45rem);
+  color: #426660;
+}
+
+@container (min-width: 740px) {
+  .tv-room-layout {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .tv-stage--portrait {
+    justify-content: flex-start;
+    padding-inline-end: 35%;
+    text-align: left;
+  }
+
+  .tv-stage--portrait .tv-stage-content {
+    align-items: flex-start;
+  }
+
+  .tv-nurse-portrait {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    bottom: 0;
+    width: 35%;
+    height: 92%;
+    object-fit: contain;
+    object-position: right bottom;
+    pointer-events: none;
+  }
 }
 
 .tv-patient-name {
