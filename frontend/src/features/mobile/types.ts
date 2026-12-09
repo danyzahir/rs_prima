@@ -1,7 +1,15 @@
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
+import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
 
 export type MobileTab = 'beranda' | 'booking' | 'akun';
 export type SubView = 'main' | 'layanan' | 'jadwal' | 'riwayat' | 'antrean';
+
+export function getBookingNotificationId(booking: BookingQueueRecord): string {
+  if (booking.bookingStatus === 'CANCELLED') return `${booking.id}:cancelled`;
+  if (booking.queueStatus === 'CALLED') return `${booking.id}:called:${booking.callCount}`;
+  if (booking.bookingStatus === 'CONFIRMED') return `${booking.id}:check-in`;
+  return booking.rescheduledAt ? `${booking.id}:${booking.rescheduledAt}` : booking.id;
+}
 
 export const CANCEL_REASONS = [
   'Berhalangan hadir / jadwal mendadak',
@@ -49,6 +57,9 @@ export function getStatusBadge(b: BookingQueueRecord): { label: string; cls: str
       label: b.queueStatus === 'CALLED' ? 'Dipanggil' : 'Checked-In',
       cls: 'bg-blue-700 text-white',
     };
+  }
+  if (b.bookingStatus === 'BOOKED' && isCheckInExpired(b)) {
+    return { label: 'Jadwal Terlewat', cls: 'bg-amber-100 text-amber-900' };
   }
   return {
     label: 'Dalam Antrean',

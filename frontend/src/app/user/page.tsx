@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ToastProvider, useToast } from '@/components/ui';
+import { AlertBanner, ToastProvider, useToast } from '@/components/ui';
 import type { MasterScheduleRecord } from '@/features/admin/types/admin.types';
 import { SessionGate } from '@/features/auth/components/SessionGate';
 import type { AuthenticatedUser, PatientIdentity } from '@/features/auth/types/auth.types';
@@ -27,6 +27,7 @@ import { MobileRiwayatView } from '@/features/mobile/components/MobileRiwayatVie
 import { MobileTopHeader } from '@/features/mobile/components/MobileTopHeader';
 import {
   CANCEL_REASONS,
+  getBookingNotificationId,
   getInitials,
   type MobileTab,
   type SubView,
@@ -37,12 +38,21 @@ import type {
   PatientCategoryType,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { addDaysToInputDate, todayInJakarta, toDisplayDate, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
-import { apiRequest } from '@/lib/apiClient';
+import { BOOKING_CLOSED_MESSAGE, addDaysToInputDate, isBookingClosed, todayInJakarta, toDisplayDate, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
+import { ApiError, apiRequest } from '@/lib/apiClient';
 
 const emptyIdentity: PatientIdentity = { nik: '', birthDate: '', gender: '', phone: '', address: '' };
 
-function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUser }) {
+function readStoredNotifications(key: string): string[] {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? '[]');
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser: AuthenticatedUser; refreshSession: () => void }) {
   const router = useRouter();
   const { showToast } = useToast();
   const [schedules, setSchedules] = useState<MasterScheduleRecord[]>([]);
@@ -51,14 +61,18 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
     polyclinics,
     doctors,
     bookings,
+    queueStatus,
     getQuotaStats,
     getNextQueueCode,
     createBooking,
     cancelBooking,
+    setReducedPolling,
+    setQuotaView,
   } = useQueueStore();
 
   const [tab, setTab] = useState<MobileTab>('beranda');
   const [subView, setSubView] = useState<SubView>('main');
+  const scrollArea = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState(initialUser);
   const [savingBooking, setSavingBooking] = useState(false);
 
@@ -74,7 +88,9 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const [formError, setFormError] = useState<{ field: 'complaint' | 'form'; message: string } | null>(null);
 
   const [notifOpen, setNotifOpen] = useState(false);
-  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+  const notificationStorageKey = `rs-prima:read-notifications:${initialUser.uid}`;
+  const [readNotifIds, setReadNotifIds] = useState(() => readStoredNotifications(notificationStorageKey));
+  const previousBookings = useRef<Map<string, BookingQueueRecord>>(new Map());
   const [qrZoomTicketId, setQrZoomTicketId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
@@ -88,8 +104,23 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const identity = session.patientIdentity;
+  const needsSchedules = tab === 'booking' || subView === 'jadwal';
 
   useEffect(() => {
+    if (scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [tab, subView]);
+
+  useEffect(() => {
+    setReducedPolling(tab === 'akun' && subView === 'main' && !notifOpen);
+  }, [tab, subView, notifOpen, setReducedPolling]);
+
+  useEffect(() => {
+    setQuotaView(needsSchedules);
+  }, [needsSchedules, setQuotaView]);
+
+  useEffect(() => {
+    if (!needsSchedules) return;
+
     const controller = new AbortController();
     setScheduleStatus('loading');
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
@@ -103,7 +134,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
       setScheduleStatus('error');
     });
     return () => controller.abort();
-  }, [tab, subView]);
+  }, [needsSchedules]);
 
   const selectedPoli = polyclinics.find((p) => p.id === polyclinicId) || polyclinics[0] || null;
   useEffect(() => {
@@ -133,9 +164,26 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   );
 
   const unreadNotifCount = useMemo(
-    () => bookings.filter((b) => !readNotifIds.includes(b.id)).length,
+    () => bookings.filter((b) => !readNotifIds.includes(getBookingNotificationId(b))).length,
     [bookings, readNotifIds],
   );
+
+  useEffect(() => {
+    const previous = previousBookings.current;
+    previousBookings.current = new Map(bookings.map((booking) => [booking.id, booking]));
+    for (const booking of bookings) {
+      const before = previous.get(booking.id);
+      if (!before) continue;
+      if (booking.queueStatus === 'CALLED' && (before.queueStatus !== 'CALLED' || before.callCount !== booking.callCount)) {
+        showToast(`Antrean ${booking.queueCode} dipanggil. Silakan menuju ${booking.roomNumber}.`, { module: 'Panggilan Antrean' });
+      } else if (before.bookingStatus === 'BOOKED' && booking.bookingStatus === 'CONFIRMED') {
+        showToast(`Check-in berhasil untuk antrean ${booking.queueCode}.`, { module: 'Check-In' });
+      } else if (booking.bookingStatus === 'BOOKED' && booking.rescheduledAt && before.rescheduledAt !== booking.rescheduledAt) {
+        showToast(`Jadwal antrean ${booking.queueCode} dipindah ke ${toDisplayDate(booking.visitDate)} pukul ${booking.practiceStart} WIB.`,
+          { module: 'Jadwal Dipindahkan', tone: 'warning' });
+      }
+    }
+  }, [bookings, showToast]);
 
   const activeTicket = useMemo(() => {
     if (selectedTicketId) {
@@ -157,14 +205,16 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   }, [bookings, riwayatFilter]);
 
   const quota = getQuotaStats(patientType, selectedDoctor?.initials ?? '', visitDate, sessionName);
-  const estCode = selectedDoctor && quota.remaining > 0
+  const bookingClosed = visitInputDate < today || isBookingClosed(quota.bookingClosesAt);
+  const estCode = selectedDoctor && !bookingClosed && quota.remaining > 0
     ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName)
     : null;
   const scheduleNotice = scheduleStatus === 'loading' ? 'Memuat jadwal praktik…'
     : scheduleStatus === 'error' ? 'Jadwal gagal dimuat. Buka kembali halaman untuk mencoba lagi.' : null;
   const bookingUnavailable = scheduleNotice ?? (!selectedDoctor
     ? 'Belum ada jadwal dokter untuk poliklinik, tanggal, dan sesi yang dipilih.'
-    : quota.remaining <= 0 ? `Kuota ${patientType} tidak tersedia untuk jadwal ini.` : null);
+    : bookingClosed ? BOOKING_CLOSED_MESSAGE
+      : quota.remaining <= 0 ? `Kuota ${patientType} tidak tersedia untuk jadwal ini.` : null);
 
   function openTab(next: MobileTab, sub: SubView = 'main') {
     setTab(next);
@@ -180,8 +230,18 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
     openTab('booking');
   }
 
+  function markNotificationsRead(ids: string[]) {
+    const readIds = [...new Set([...readStoredNotifications(notificationStorageKey), ...readNotifIds, ...ids])];
+    setReadNotifIds(readIds);
+    try {
+      window.localStorage.setItem(notificationStorageKey, JSON.stringify(readIds));
+    } catch {
+      // Reading notifications still works for this visit if browser storage is unavailable.
+    }
+  }
+
   function openBookingFromNotif(b: BookingQueueRecord) {
-    setReadNotifIds((prev) => (prev.includes(b.id) ? prev : [...prev, b.id]));
+    markNotificationsRead([getBookingNotificationId(b)]);
     setSelectedTicketId(b.id);
     setNotifOpen(false);
     setTab('beranda');
@@ -205,6 +265,10 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
     if (bookingUnavailable || !selectedPoli || !selectedDoctor) {
       return;
     }
+    if (isBookingClosed(quota.bookingClosesAt)) {
+      setFormError({ field: 'form', message: BOOKING_CLOSED_MESSAGE });
+      return;
+    }
     if (!complaint.trim()) {
       setFormError({ field: 'complaint', message: 'Mohon isi keluhan medis awal Anda.' });
       return;
@@ -214,6 +278,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
       const created = await createBooking({
         patientType,
         useAccount: true,
+        accountUid: session.uid,
         polyclinicId: selectedPoli.id,
         doctorInitials: selectedDoctor.initials,
         visitDate,
@@ -225,6 +290,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
       setTab('beranda');
       setSubView('antrean');
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) refreshSession();
       setFormError({ field: 'form', message: err instanceof Error ? err.message : 'Gagal membuat booking.' });
     } finally {
       setSavingBooking(false);
@@ -266,6 +332,11 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
           ...(profPass ? { password: profPass } : {}),
         }),
       });
+      if (profPass) {
+        clearOperationalSession();
+        router.replace('/login?passwordChanged=1');
+        return;
+      }
       saveOperationalSession(updated);
       setSession(updated);
       setFormError(null);
@@ -292,9 +363,12 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
   const initials = getInitials(displayName);
 
   return (
-    <div className="min-h-screen bg-slate-200/80 flex justify-center sm:py-6">
-      <div className="relative w-full max-w-[420px] min-h-screen sm:min-h-[844px] sm:max-h-[860px] bg-[#f4f7f6] sm:rounded-[38px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto pb-28">
+    <div className="h-dvh bg-slate-200/80 flex justify-center sm:py-6">
+      <div className="relative h-full w-full max-w-[420px] sm:max-h-[860px] bg-[#f4f7f6] sm:rounded-[38px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl flex flex-col overflow-hidden">
+        <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto pb-4">
+          {queueStatus === 'error' && (
+            <div className="px-4 pt-3"><AlertBanner tone="error">Data antrean gagal dimuat. Sistem akan mencoba lagi secara otomatis.</AlertBanner></div>
+          )}
           {subView === 'layanan' && (
             <>
               <MobileTopHeader
@@ -403,6 +477,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
               currentCalledCode={activeTicket?.currentQueueCode}
               onOpenBooking={() => openTab('booking')}
               onOpenRiwayat={() => setSubView('riwayat')}
+              onCancelTarget={setCancelTarget}
               onZoomQr={qrTicket ? () => setQrZoomTicketId(qrTicket.id) : undefined}
             />
           )}
@@ -437,7 +512,7 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
           <MobileNotificationModal
             bookings={bookings}
             readNotifIds={readNotifIds}
-            onMarkAllRead={() => setReadNotifIds(bookings.map((b) => b.id))}
+            onMarkAllRead={() => markNotificationsRead(bookings.map(getBookingNotificationId))}
             onSelectBooking={openBookingFromNotif}
             onClose={() => setNotifOpen(false)}
           />
@@ -482,10 +557,10 @@ function MobileUserPortalContent({ initialUser }: { initialUser: AuthenticatedUs
 export default function MobileUserPage() {
   return (
     <SessionGate>
-      {(user) => (
-        <ToastProvider>
-          <QueueProvider>
-            <MobileUserPortalContent initialUser={user} />
+      {(user, refreshSession) => (
+        <ToastProvider key={user.uid}>
+          <QueueProvider includeQuotas={false}>
+            <MobileUserPortalContent initialUser={user} refreshSession={refreshSession} />
           </QueueProvider>
         </ToastProvider>
       )}

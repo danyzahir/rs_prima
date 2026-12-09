@@ -1,23 +1,26 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { Button, Card, Pagination, StatusBadge } from '@/components/ui';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertBanner, Button, Card, Pagination, StatusBadge } from '@/components/ui';
 import { usePageSearchListener } from '@/lib/usePageSearch';
+import { apiRequest } from '@/lib/apiClient';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
-import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
+import type { BookingQueueRecord, SessionName } from '@/features/queue/types/queue.types';
 import { CheckInPatientModal } from '@/features/queue/components/CheckInPatientModal';
+import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
 
 const CANCEL_REASONS = ['Berhalangan Hadir', 'Ganti Jadwal', 'Salah Pilih Poli'];
 const PAGE_SIZE = 10;
 
 export default function LoketCheckInPage() {
-  const { polyclinics, bookings, operatorCounter, openCounters, checkInBooking, transferBookingCounter, cancelBooking } = useQueueStore();
+  const { polyclinics, bookings, operatorCounter, openCounters, queueStatus, checkInBooking, transferBookingCounter, cancelBooking } = useQueueStore();
 
   const [search, setSearch] = useState('');
+  const [archive, setArchive] = useState<{ search: string; bookings: BookingQueueRecord[] } | null>(null);
   const [poliFilter, setPoliFilter] = useState<string>('ALL');
   const [catFilter, setCatFilter] = useState<'ALL' | 'UMUM' | 'VIP'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'BOOKED' | 'CONFIRMED'>('ALL');
-  const [sessionFilter, setSessionFilter] = useState<'ALL' | 'PAGI' | 'SIANG'>('ALL');
+  const [sessionFilter, setSessionFilter] = useState<'ALL' | SessionName>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
 
   usePageSearchListener(
@@ -32,8 +35,28 @@ export default function LoketCheckInPage() {
   const [cancelTarget, setCancelTarget] = useState<BookingQueueRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('Berhalangan Hadir');
 
-  const counterBookings = useMemo(() => bookings.filter((b) =>
-    !operatorCounter || !b.counterNumber || b.counterNumber === operatorCounter), [bookings, operatorCounter]);
+  useEffect(() => {
+    const query = search.trim();
+    if (query.length < 2 || query.length > 150) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const rows = await apiRequest<BookingQueueRecord[]>(`/queue/bookings/history?search=${encodeURIComponent(query)}`, { signal: controller.signal });
+        if (!controller.signal.aborted) setArchive({ search: query, bookings: rows });
+      } catch {
+        if (!controller.signal.aborted) setArchive(null);
+      }
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search]);
+
+  const counterBookings = useMemo(() => {
+    const live = bookings.filter((b) => !operatorCounter || !b.counterNumber || b.counterNumber === operatorCounter);
+    return archive?.search === search.trim() ? [...live, ...archive.bookings] : live;
+  }, [archive, bookings, operatorCounter, search]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -65,7 +88,7 @@ export default function LoketCheckInPage() {
   }
 
   function handleCheckIn(item: BookingQueueRecord) {
-    if (item.identityPending) setIdentityTarget(item);
+    if (item.identityPending && !isCheckInExpired(item)) setIdentityTarget(item);
     else void checkInBooking(item.id, operatorCounter ?? item.counterNumber);
   }
 
@@ -76,6 +99,7 @@ export default function LoketCheckInPage() {
 
   return (
     <div className="checkin-page">
+      {queueStatus === 'error' && <AlertBanner tone="error">Data antrean gagal dimuat. Sistem akan mencoba lagi secara otomatis.</AlertBanner>}
       {/* Top Search & Poli Select */}
       <div className="top-search-row">
         <input
@@ -107,7 +131,9 @@ export default function LoketCheckInPage() {
           Hapus Filter
         </button>
         <span className="filter-count">
-          Menampilkan {filtered.length} dari {counterBookings.length} riwayat booking
+          {queueStatus !== 'ready' && counterBookings.length === 0
+            ? (queueStatus === 'loading' ? 'Memuat riwayat booking…' : 'Data antrean belum tersedia')
+            : `Menampilkan ${filtered.length} dari ${counterBookings.length} riwayat booking`}
         </span>
         <div className="ml-auto"><StatusBadge tone="teal" size="md">{operatorCounter ?? 'Semua loket'}</StatusBadge></div>
       </div>
@@ -164,6 +190,10 @@ export default function LoketCheckInPage() {
             <label className="radio-opt">
               <input type="radio" name="ses" checked={sessionFilter === 'SIANG'} onChange={() => setSessionFilter('SIANG')} />
               <span>Sesi Siang</span>
+            </label>
+            <label className="radio-opt">
+              <input type="radio" name="ses" checked={sessionFilter === 'SORE'} onChange={() => setSessionFilter('SORE')} />
+              <span>Sesi Sore</span>
             </label>
           </div>
 
@@ -262,7 +292,7 @@ export default function LoketCheckInPage() {
                         size="sm"
                         onClick={() => handleCheckIn(item)}
                       >
-                        {item.identityPending ? 'Lengkapi Data & Check-In' : 'Check-In Loket'}
+                        {isCheckInExpired(item) ? 'Pindah Jadwal' : item.identityPending ? 'Lengkapi Data & Check-In' : 'Check-In Loket'}
                       </Button>
                     )}
                   </div>
@@ -271,7 +301,7 @@ export default function LoketCheckInPage() {
             })}
           </div>
 
-          <Pagination
+          {(queueStatus === 'ready' || counterBookings.length > 0) && <Pagination
             summaryText={
               filtered.length === 0
                 ? 'Menampilkan 0 dari 0 data • Hal. 1/1'
@@ -280,7 +310,7 @@ export default function LoketCheckInPage() {
             currentPage={safePage}
             totalPages={totalPages}
             onPageChange={setCurrentPage}
-          />
+          />}
         </div>
       </div>
 
@@ -288,7 +318,7 @@ export default function LoketCheckInPage() {
         <CheckInPatientModal
           key={identityTarget.id}
           booking={identityTarget}
-          onConfirm={(patient) => checkInBooking(identityTarget.id, operatorCounter ?? identityTarget.counterNumber, { patient })}
+          onConfirm={async (patient) => Boolean(await checkInBooking(identityTarget.id, operatorCounter ?? identityTarget.counterNumber, { patient }))}
           onClose={() => setIdentityTarget(null)}
         />
       )}

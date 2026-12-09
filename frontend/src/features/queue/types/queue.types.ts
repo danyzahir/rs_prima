@@ -48,6 +48,8 @@ export interface BookingQueueRecord {
   doctorName: string;
   visitDate: string;
   practiceStart?: string;
+  checkInClosesAt?: number;
+  rescheduledAt?: number;
   sessionName: SessionName;
   complaint: string;
   bookingStatus: BookingStatus;
@@ -60,6 +62,22 @@ export interface BookingQueueRecord {
   lastCalledAt?: number;
   calledByOfficer?: string;
   currentQueueCode?: string;
+}
+
+export interface BookingReschedule {
+  visitDate: string;
+  practiceStart: string;
+  sessionName: SessionName;
+  queueNumber: number;
+  queueCode: string;
+  rescheduledAt: number;
+  checkInClosesAt: number;
+}
+
+export interface BookingRescheduleOffer {
+  scheduleUid: string;
+  visitDate: string;
+  practiceStart: string;
 }
 
 export interface QueueCallResult {
@@ -82,6 +100,7 @@ export interface CallLogEntry {
   patientName: string;
   polyclinicName: string;
   roomNumber: string;
+  destinationRecorded?: boolean;
   callNumber: number;
   statusLabel: 'Dipanggil' | 'Masuk Poli' | 'Terlewati';
   officerName: string;
@@ -95,7 +114,7 @@ export type CreateBookingInput = {
   sessionName: SessionName;
   doctorInitials: string;
   complaint: string;
-} & ({ useAccount: true } | {
+} & ({ useAccount: true; accountUid: string } | {
   nik: string;
   medicalRecordNo: string;
   patientName: string;

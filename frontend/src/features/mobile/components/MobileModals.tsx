@@ -3,7 +3,7 @@ import React from 'react';
 import type { PatientIdentity } from '@/features/auth/types/auth.types';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
 import { sanitizeDigits, todayInJakarta } from '@/features/queue/utils/patientValidation';
-import { CANCEL_REASONS, getStatusBadge } from '../types';
+import { CANCEL_REASONS, getBookingNotificationId, getStatusBadge } from '../types';
 import { ChevronRightIcon, QrCodeSvg } from './MobileIcons';
 
 export const MobileQrZoomModal: React.FC<{
@@ -80,7 +80,7 @@ export const MobileNotificationModal: React.FC<{
           </div>
         ) : (
           bookings.map((b) => {
-            const isUnread = !readNotifIds.includes(b.id);
+            const isUnread = !readNotifIds.includes(getBookingNotificationId(b));
             const isCancelled = b.bookingStatus === 'CANCELLED';
             const isDone = b.queueStatus === 'DONE';
             const statusTextCls = isCancelled
@@ -88,7 +88,8 @@ export const MobileNotificationModal: React.FC<{
               : isDone
                 ? 'text-slate-500'
                 : 'text-[#0d9488]';
-            const badgeLabel = getStatusBadge(b).label;
+            const badgeLabel = b.queueStatus === 'CHECKED_IN' ? 'Check-in berhasil'
+              : b.rescheduledAt && b.bookingStatus === 'BOOKED' ? 'Jadwal dipindahkan' : getStatusBadge(b).label;
             return (
               <button
                 key={b.id}

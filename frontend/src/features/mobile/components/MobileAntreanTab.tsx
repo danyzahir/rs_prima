@@ -1,8 +1,11 @@
 import React from 'react';
+import { Button } from '@/components/ui';
 import type { BookingQueueRecord, QueueStatus } from '@/features/queue/types/queue.types';
+import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
 import { getStatusBadge } from '../types';
 import { QrCodeSvg } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
+import { MobileReschedulePanel } from './MobileReschedulePanel';
 
 interface MobileAntreanTabProps {
   unreadNotifCount: number;
@@ -12,6 +15,7 @@ interface MobileAntreanTabProps {
   currentCalledCode?: string;
   onOpenBooking: () => void;
   onOpenRiwayat: () => void;
+  onCancelTarget: (ticket: BookingQueueRecord) => void;
   onZoomQr?: () => void;
 }
 
@@ -65,6 +69,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
   currentCalledCode,
   onOpenBooking,
   onOpenRiwayat,
+  onCancelTarget,
   onZoomQr,
 }) => (
   <div>
@@ -127,7 +132,16 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
             </div>
           </div>
 
+          {activeTicket.bookingStatus === 'BOOKED' && activeTicket.queueStatus === 'WAITING' && isCheckInExpired(activeTicket) && (
+            <MobileReschedulePanel key={activeTicket.id} bookingId={activeTicket.id} />
+          )}
+
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            {activeTicket.rescheduledAt && activeTicket.bookingStatus === 'BOOKED' && !isCheckInExpired(activeTicket) && (
+              <p className="text-[12.5px] font-semibold text-amber-800">
+                Jadwal dipindahkan karena jam praktik sebelumnya sudah lewat. Gunakan jadwal dan nomor antrean pada tiket ini.
+              </p>
+            )}
             {activeTicket.identityPending && activeTicket.bookingStatus === 'BOOKED' && (
               <p className="text-[12.5px] font-medium text-slate-600">Bawa identitas saat menunjukkan QR di loket.</p>
             )}
@@ -175,6 +189,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
                 <span className="text-slate-500">Jadwal</span>
                 <span className="font-bold text-slate-800 text-right">
                   {activeTicket.visitDate} • Sesi {activeTicket.sessionName}
+                  {activeTicket.rescheduledAt && activeTicket.practiceStart && ` (${activeTicket.practiceStart} WIB)`}
                 </span>
               </div>
               <div className="py-2.5 flex justify-between gap-2">
@@ -188,6 +203,11 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
             </div>
 
             <div className="space-y-2 pt-1">
+              {activeTicket.bookingStatus === 'BOOKED' && (
+                <Button variant="danger" size="md" fullWidth onClick={() => onCancelTarget(activeTicket)}>
+                  Batalkan Booking
+                </Button>
+              )}
               <button
                 type="button"
                 onClick={onOpenRiwayat}

@@ -15,7 +15,7 @@ const NAV_ITEMS: Array<{ id: MobileTab; label: string }> = [
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onSelectTab }) => (
   <nav
     aria-label="Navigasi Pasien Mobile"
-    className="absolute left-0 right-0 bottom-0 h-[78px] bg-white border-t border-slate-200/80 rounded-t-[24px] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3 flex items-center justify-around z-20"
+    className="relative z-20 h-[calc(78px+env(safe-area-inset-bottom,0px))] shrink-0 bg-white border-t border-slate-200/80 rounded-t-[24px] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3 pb-[env(safe-area-inset-bottom,0px)] flex items-center justify-around"
   >
     {NAV_ITEMS.map((item) => {
       const active = activeTab === item.id;
@@ -23,6 +23,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onS
         <button
           key={item.id}
           type="button"
+          aria-label={item.label}
+          aria-current={active ? 'page' : undefined}
           onClick={() => onSelectTab(item.id)}
           className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 transition-all ${
             active

@@ -5,7 +5,7 @@ import type {
   PolyclinicItem,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { toInputDate } from '@/features/queue/utils/patientValidation';
+import { isBookingClosed, toInputDate } from '@/features/queue/utils/patientValidation';
 import { ChevronRightIcon } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
 
@@ -166,6 +166,7 @@ export function MobileJadwalView({
                 {filteredSchedules.map((sch) => {
                   const poli = polyclinics.find((p) => p.name === sch.polyclinicName);
                   const qStat = getQuotaStats('UMUM', sch.doctorInitials, sch.practiceDate, sch.sessionName);
+                  const bookingClosed = isBookingClosed(sch.bookingClosesAt);
                   return (
                     <li key={sch.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
                       <div className="flex items-baseline justify-between gap-2">
@@ -184,12 +185,12 @@ export function MobileJadwalView({
                         <span className="text-xs text-slate-600">Kuota umum {qStat.booked}/{qStat.total} terisi</span>
                         <button
                           type="button"
-                          disabled={!poli}
+                          disabled={!poli || bookingClosed}
                           onClick={() => poli && onBookSchedule(poli.id, sch.doctorInitials, sch.sessionName, sch.practiceDate)}
                           className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#065f46] px-3 text-xs font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
                         >
-                          Booking
-                          <ChevronRightIcon className="h-3.5 w-3.5" />
+                          {bookingClosed ? 'Sesi berakhir' : 'Booking'}
+                          {!bookingClosed && <ChevronRightIcon className="h-3.5 w-3.5" />}
                         </button>
                       </div>
                     </li>

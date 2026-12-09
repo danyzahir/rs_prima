@@ -10,16 +10,16 @@ import { QueueProvider } from '@/features/queue/store/QueueContext';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname === '/antrean/tv') {
+  if (pathname === '/antrean/tv/display') {
     return <SessionGate>{() => children}</SessionGate>;
   }
 
   return (
     <SessionGate>
       {(session) => (
-        <ToastProvider>
+        <ToastProvider key={session.uid}>
           <AdminProvider enabled={session.role === 'ADMIN'}>
-            <QueueProvider assignedCounter={session.counterNumber}>
+            <QueueProvider assignedCounter={session.counterNumber} includeQuotas={pathname === '/loket/booking'}>
               <DashboardShell session={session}>{children}</DashboardShell>
             </QueueProvider>
           </AdminProvider>
