@@ -2,6 +2,16 @@ export function todayInJakarta(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
 }
 
+export function isCheckInExpired(booking: { checkInClosesAt?: number }): boolean {
+  return booking.checkInClosesAt !== undefined && Date.now() >= booking.checkInClosesAt;
+}
+
+export const BOOKING_CLOSED_MESSAGE = 'Sesi praktik sudah berakhir. Pilih sesi atau tanggal lain.';
+
+export function isBookingClosed(closesAt?: number): boolean {
+  return closesAt !== undefined && Date.now() >= closesAt;
+}
+
 export function addDaysToInputDate(date: string, days: number): string {
   const result = new Date(`${date}T00:00:00Z`);
   result.setUTCDate(result.getUTCDate() + days);

@@ -69,7 +69,7 @@ func (h *AdminHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 
 func writeUserSaveError(w http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
-	if errors.Is(err, postgres.ErrCounterOccupied) {
+	if errors.Is(err, postgres.ErrCounterOccupied) || errors.Is(err, postgres.ErrLastActiveAdmin) {
 		status = http.StatusConflict
 	}
 	response.Error(w, status, err.Error())
@@ -132,7 +132,7 @@ func (h *AdminHandler) UpdateOwnProfile(w http.ResponseWriter, r *http.Request) 
 func (h *AdminHandler) ToggleUser(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("uid")
 	active, counter, err := h.repo.ToggleUserStatus(r.Context(), uid)
-	if errors.Is(err, postgres.ErrCounterOccupied) {
+	if errors.Is(err, postgres.ErrCounterOccupied) || errors.Is(err, postgres.ErrLastActiveAdmin) {
 		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}

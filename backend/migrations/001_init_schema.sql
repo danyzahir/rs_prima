@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS queues (
     booking_id            BIGINT      NOT NULL UNIQUE REFERENCES bookings(id),
     schedule_id           BIGINT      NOT NULL REFERENCES schedules(id),
     checked_in_by_user_id BIGINT      REFERENCES users(id),
-    doctor_initials       VARCHAR(10) NOT NULL REFERENCES doctors(initials),
+    doctor_initials       VARCHAR(10) NOT NULL REFERENCES doctors(initials) ON UPDATE CASCADE,
     queue_number          INT         NOT NULL,
     queue_code            VARCHAR(20) NOT NULL,
     patient_type          VARCHAR(10) NOT NULL CHECK (patient_type IN ('UMUM', 'VIP')),
@@ -153,7 +153,18 @@ CREATE TABLE IF NOT EXISTS queues (
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'queues'::regclass
+               AND conname = 'queues_doctor_initials_fkey' AND confupdtype <> 'c') THEN
+        ALTER TABLE queues DROP CONSTRAINT queues_doctor_initials_fkey;
+        ALTER TABLE queues ADD CONSTRAINT queues_doctor_initials_fkey
+            FOREIGN KEY (doctor_initials) REFERENCES doctors(initials) ON UPDATE CASCADE;
+    END IF;
+END $$;
+
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booked_by_patient_user_id BIGINT REFERENCES users(id);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS rescheduled_at TIMESTAMPTZ;
 ALTER TABLE bookings ALTER COLUMN patient_id DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bookings_patient_owner ON bookings (booked_by_patient_user_id) WHERE is_deleted = FALSE;
 
@@ -167,12 +178,15 @@ CREATE TABLE IF NOT EXISTS queue_call_logs (
     UNIQUE (queue_id, call_number)
 );
 CREATE INDEX IF NOT EXISTS idx_queue_call_logs_time ON queue_call_logs (called_at DESC, id DESC);
+ALTER TABLE queue_call_logs ADD COLUMN IF NOT EXISTS polyclinic_name_at_call VARCHAR(120);
+ALTER TABLE queue_call_logs ADD COLUMN IF NOT EXISTS room_number_at_call VARCHAR(20);
 
 -- Indexes untuk query operasional & soft-delete filtering
 CREATE INDEX IF NOT EXISTS idx_users_active_lookup ON users (username, is_deleted, is_active);
 CREATE INDEX IF NOT EXISTS idx_patients_nik_rm ON patients (nik, medical_record_no) WHERE is_deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_schedules_date ON schedules (practice_date, doctor_id, polyclinic_id) WHERE is_deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_bookings_code ON bookings (booking_code, schedule_id) WHERE is_deleted = FALSE;
+CREATE INDEX IF NOT EXISTS idx_bookings_live_schedule ON bookings (schedule_id) WHERE NOT is_deleted AND booking_status <> 'CANCELLED';
 CREATE INDEX IF NOT EXISTS idx_queues_schedule_status ON queues (schedule_id, queue_status, priority_level, queue_number) WHERE is_deleted = FALSE;
 
 -- Kolom tambahan untuk sinkronisasi penuh dengan UI dashboard
@@ -233,6 +247,34 @@ CREATE TABLE IF NOT EXISTS weekly_schedule_rules (
     umum_total INT NOT NULL CHECK (umum_total >= 0),
     vip_total INT NOT NULL CHECK (vip_total >= 0)
 );
+
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS booking_closed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE weekly_schedule_rules ADD COLUMN IF NOT EXISTS pattern_date DATE;
+ALTER TABLE weekly_schedule_rules ADD COLUMN IF NOT EXISTS pattern_start TIME;
+ALTER TABLE weekly_schedule_rules ADD COLUMN IF NOT EXISTS pattern_end TIME;
+UPDATE weekly_schedule_rules r
+SET pattern_date = s.practice_date, pattern_start = s.start_time, pattern_end = s.end_time
+FROM schedules s WHERE s.id = r.source_schedule_id AND r.pattern_date IS NULL;
+ALTER TABLE weekly_schedule_rules ALTER COLUMN pattern_date SET NOT NULL;
+ALTER TABLE weekly_schedule_rules ALTER COLUMN pattern_start SET NOT NULL;
+ALTER TABLE weekly_schedule_rules ALTER COLUMN pattern_end SET NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute WHERE attrelid = 'schedules'::regclass
+          AND attname = 'weekly_generated' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE schedules ADD COLUMN weekly_generated BOOLEAN NOT NULL DEFAULT FALSE;
+        -- Only backfill dates created in the very same transaction as their weekly source.
+        UPDATE schedules generated SET weekly_generated = TRUE
+        FROM weekly_schedule_rules rule JOIN schedules source ON source.id = rule.source_schedule_id
+        WHERE generated.doctor_id = source.doctor_id AND generated.polyclinic_id = source.polyclinic_id
+          AND generated.practice_date > rule.pattern_date
+          AND (generated.practice_date - rule.pattern_date) % 7 = 0
+          AND generated.start_time = rule.pattern_start AND generated.created_at = source.created_at;
+    END IF;
+END $$;
 
 -- Seed kategori pasien wajib (UMUM & VIP)
 INSERT INTO patient_categories (uid, code, name, is_vip, description)

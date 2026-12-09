@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"rs-prima-backend/internal/domain"
 	"rs-prima-backend/migrations"
 )
 
@@ -233,6 +234,13 @@ func TestRepeatScheduleWeek(t *testing.T) {
 
 	t.Run("weekly pattern upserts weekdays and marks future weeks recurring", func(t *testing.T) {
 		docInitials := added[0].DoctorInitials
+		manualSlot, err := repo.CreateSchedule(ctx, AdminScheduleDTO{
+			DoctorInitials: docInitials, PracticeDate: "2091-01-16", SessionName: "PAGI",
+			TimeRange: "08:00 - 12:00", UMUMTotal: 17, VIPTotal: 2, IsActive: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		saved, err := repo.SaveWeeklyPattern(ctx, WeeklyPatternRequest{
 			DoctorInitials: docInitials,
 			SessionName:    "PAGI",
@@ -296,6 +304,84 @@ func TestRepeatScheduleWeek(t *testing.T) {
 		}
 		if nextWeekTue == nil || !nextWeekTue.RepeatWeekly || nextWeekTue.UMUMTotal != 30 || nextWeekTue.VIPTotal != 4 {
 			t.Fatalf("expected next week Tuesday to carry RepeatWeekly=true and updated quotas: %+v", nextWeekTue)
+		}
+		oneDate := updated[0]
+		oneDate.UMUMTotal = 42
+		if _, err := repo.SaveScheduleDates(ctx, oneDate.ID, oneDate, []string{oneDate.PracticeDate}); err != nil {
+			t.Fatal(err)
+		}
+		var patternQuota int
+		if err := pool.QueryRow(ctx, `SELECT r.umum_total FROM weekly_schedule_rules r
+			JOIN schedules s ON s.id = r.source_schedule_id WHERE s.uid = $1`, oneDate.ID).Scan(&patternQuota); err != nil || patternQuota != 30 {
+			t.Fatalf("single-date edit modified the weekly quota: %d / %v", patternQuota, err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO bookings(uid, booking_code, schedule_id, quota_id, registered_by_user_id, patient_type)
+			SELECT 'booked-before-pausing', 'booked-before-pausing', s.id, q.id, d.user_id, 'UMUM'
+			FROM schedules s JOIN doctors d ON d.id = s.doctor_id
+			JOIN schedule_quotas q ON q.schedule_id = s.id AND q.patient_type = 'UMUM' WHERE s.uid = $1`, nextWeekTue.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.SaveWeeklyPattern(ctx, WeeklyPatternRequest{
+			DoctorInitials: docInitials, SessionName: "PAGI", TimeRange: "08:00 - 12:00", WeekStart: "2091-01-01",
+			Weekdays: []int{2, 3, 4, 5}, UMUMTotal: 30, VIPTotal: 4, ReplaceExisting: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		bookable, err := repo.ListSchedules(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range bookable {
+			if item.ID == nextWeekTue.ID {
+				t.Fatal("previously generated date is still open for new bookings")
+			}
+		}
+		manualIsOpen := false
+		for _, item := range bookable {
+			if item.ID == manualSlot.ID {
+				manualIsOpen = item.UMUMTotal == 17 && item.VIPTotal == 2 && !item.RepeatWeekly
+			}
+		}
+		if !manualIsOpen {
+			t.Fatal("weekly changes affected a standalone appointment date")
+		}
+		var active, closed bool
+		var status string
+		if err := pool.QueryRow(ctx, `SELECT s.is_active, s.booking_closed, b.booking_status
+			FROM bookings b JOIN schedules s ON s.id = b.schedule_id WHERE b.uid = 'booked-before-pausing'`,
+		).Scan(&active, &closed, &status); err != nil || !active || !closed || status != "BOOKED" {
+			t.Fatalf("pausing the weekly pattern changed an issued ticket: %v / %v / %s / %v", active, closed, status, err)
+		}
+	})
+
+	t.Run("last active admin survives concurrent status and role changes", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `INSERT INTO users (uid, username, password, full_name, role) VALUES
+			('test-admin-one', 'test-admin-one', 'test-only', 'First Admin', 'ADMIN'),
+			('test-admin-two', 'test-admin-two', 'test-only', 'Second Admin', 'ADMIN')`); err != nil {
+			t.Fatal(err)
+		}
+		results := make(chan error, 2)
+		go func() {
+			_, _, err := repo.ToggleUserStatus(ctx, "test-admin-one")
+			results <- err
+		}()
+		go func() {
+			_, err := repo.UpdateUser(ctx, "test-admin-two", AdminUserDTO{
+				Username: "test-admin-two", FullName: "Second Admin", Role: domain.RoleDokter, IsActive: true,
+			})
+			results <- err
+		}()
+		blocked := 0
+		for range 2 {
+			if err := <-results; errors.Is(err, ErrLastActiveAdmin) {
+				blocked++
+			} else if err != nil {
+				t.Error(err)
+			}
+		}
+		var active int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND is_active AND NOT is_deleted`).Scan(&active); err != nil || active != 1 || blocked != 1 {
+			t.Fatalf("expected one active admin and one rejected change, got %d / %d / %v", active, blocked, err)
 		}
 	})
 }

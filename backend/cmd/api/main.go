@@ -132,6 +132,10 @@ func bootstrapAdmin(ctx context.Context, users domain.UserRepository, admin *pos
 	if password == "" {
 		return nil
 	}
+	active, err := admin.HasActiveAdmin(ctx)
+	if err != nil || active {
+		return err
+	}
 
 	username := strings.ToLower(strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_USERNAME")))
 	if username == "" {

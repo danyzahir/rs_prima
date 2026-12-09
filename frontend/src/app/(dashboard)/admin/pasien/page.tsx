@@ -8,25 +8,9 @@ import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/Admin
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterPatientRecord } from '@/features/admin/types/admin.types';
 import type { PatientCategoryType } from '@/features/queue/types/queue.types';
-import { sanitizeDigits, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
+import { sanitizeDigits, todayInJakarta, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
 
 const PAGE_SIZE = 10;
-
-function toInputDate(ddmmyyyy: string): string {
-  const parts = ddmmyyyy.split('/');
-  if (parts.length === 3) {
-    return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-  }
-  return ddmmyyyy;
-}
-
-function toDisplayDate(yyyymmdd: string): string {
-  const parts = yyyymmdd.split('-');
-  if (parts.length === 3) {
-    return `${parts[2].padStart(2, '0')}/${parts[1].padStart(2, '0')}/${parts[0]}`;
-  }
-  return yyyymmdd;
-}
 
 export default function AdminPasienPage() {
   const { patients, savePatient } = useAdminStore();
@@ -90,7 +74,7 @@ export default function AdminPasienPage() {
       nik: '',
       category: 'UMUM',
       gender: 'L',
-      birthDate: '1995-01-01',
+      birthDate: '',
       phone: '',
       address: '',
     });
@@ -134,6 +118,10 @@ export default function AdminPasienPage() {
       setFormError('Alamat domisili pasien wajib diisi.');
       return;
     }
+    if (!form.birthDate || form.birthDate > todayInJakarta()) {
+      setFormError('Masukkan tanggal lahir yang valid.');
+      return;
+    }
     savePatient({
       id: editing?.id,
       medicalRecordNo: form.medicalRecordNo.trim(),
@@ -141,7 +129,7 @@ export default function AdminPasienPage() {
       nik: form.nik.trim(),
       category: form.category,
       gender: form.gender,
-      birthDate: toDisplayDate(form.birthDate.trim()),
+      birthDate: form.birthDate.trim(),
       phone: form.phone.trim(),
       address: form.address.trim(),
     });
@@ -396,6 +384,7 @@ export default function AdminPasienPage() {
                     id="pat-dob"
                     value={form.birthDate}
                     onChange={(value) => setForm({ ...form, birthDate: value })}
+                    max={todayInJakarta()}
                     className="dash-input"
                     required
                   />

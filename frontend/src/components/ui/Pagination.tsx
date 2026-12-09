@@ -46,7 +46,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           className="h-8 cursor-pointer rounded-lg border-[1.4px] border-slate-900 bg-white px-3 font-[inherit] text-xs font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(currentPage + 1)}
-        >
+        > 
           Berikutnya
         </button>
       </div>
