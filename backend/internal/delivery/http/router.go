@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"time"
 
 	"rs-prima-backend/internal/delivery/http/handler"
 	"rs-prima-backend/internal/delivery/http/middleware"
@@ -20,15 +21,24 @@ func NewRouter(
 ) http.Handler {
 	mux := http.NewServeMux()
 	requireAuth := authHandler.RequireAuth(tokens)
-	protected := func(roles ...domain.UserRole) func(string, http.HandlerFunc) {
+	limitQueueReads := middleware.LimitQueueReads(8, 5*time.Second)
+	registerProtected := func(wrap func(http.Handler) http.Handler, roles ...domain.UserRole) func(string, http.HandlerFunc) {
 		requireRole := middleware.RequireRoles(roles...)
 		return func(pattern string, fn http.HandlerFunc) {
-			mux.Handle(pattern, requireAuth(requireRole(fn)))
+			route := requireAuth(requireRole(fn))
+			if wrap != nil {
+				route = wrap(route)
+			}
+			mux.Handle(pattern, route)
 		}
+	}
+	protected := func(roles ...domain.UserRole) func(string, http.HandlerFunc) {
+		return registerProtected(nil, roles...)
 	}
 	admin := protected(domain.RoleAdmin)
 	loket := protected(domain.RoleAdmin, domain.RolePetugasLoket)
 	allUsers := protected(domain.RoleAdmin, domain.RolePetugasLoket, domain.RolePerawat, domain.RoleDokter, domain.RoleUser)
+	queueReads := registerProtected(limitQueueReads, domain.RoleAdmin, domain.RolePetugasLoket, domain.RolePerawat, domain.RoleDokter, domain.RoleUser)
 	booking := protected(domain.RoleAdmin, domain.RolePetugasLoket, domain.RoleUser)
 	call := protected(domain.RoleAdmin, domain.RolePerawat)
 
@@ -46,7 +56,7 @@ func NewRouter(
 	mux.Handle("GET /api/v1/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
 
 	if adminHandler != nil {
-		allUsers("GET /api/v1/queue/schedules", adminHandler.ListBookableSchedules)
+		queueReads("GET /api/v1/queue/schedules", adminHandler.ListBookableSchedules)
 		allUsers("PUT /api/v1/auth/profile", adminHandler.UpdateOwnProfile)
 		admin("GET /api/v1/admin/users", adminHandler.ListUsers)
 		admin("POST /api/v1/admin/users", adminHandler.CreateUser)
@@ -80,13 +90,20 @@ func NewRouter(
 	}
 
 	if queueHandler != nil {
-		allUsers("GET /api/v1/queue/state", queueHandler.GetState)
+		queueReads("GET /api/v1/queue/state", queueHandler.GetState)
+		loketReads := registerProtected(limitQueueReads, domain.RoleAdmin, domain.RolePetugasLoket)
+		loketReads("GET /api/v1/queue/bookings/lookup", queueHandler.LookupBooking)
+		loketReads("GET /api/v1/queue/bookings/history", queueHandler.SearchBookingHistory)
 		booking("POST /api/v1/queue/bookings", queueHandler.CreateBooking)
+		loket("GET /api/v1/queue/bookings/{uid}/checkin/master-patient", queueHandler.CheckInMasterPatient)
 		loket("POST /api/v1/queue/bookings/{uid}/checkin", queueHandler.CheckIn)
 		loket("POST /api/v1/queue/bookings/{uid}/transfer-counter", queueHandler.TransferCounter)
 		booking("POST /api/v1/queue/bookings/{uid}/cancel", queueHandler.Cancel)
-		call("GET /api/v1/queue/calls", queueHandler.ListCallLogs)
-		protected(domain.RoleAdmin, domain.RoleDokter, domain.RolePerawat)("GET /api/v1/queue/tv", queueHandler.ListTVRooms)
+		patient := protected(domain.RoleUser)
+		patient("GET /api/v1/queue/bookings/{uid}/reschedule", queueHandler.PatientReschedule)
+		patient("POST /api/v1/queue/bookings/{uid}/reschedule", queueHandler.PatientReschedule)
+		registerProtected(limitQueueReads, domain.RoleAdmin, domain.RolePerawat)("GET /api/v1/queue/calls", queueHandler.ListCallLogs)
+		registerProtected(limitQueueReads, domain.RoleAdmin, domain.RoleDokter, domain.RolePerawat)("GET /api/v1/queue/tv", queueHandler.ListTVRooms)
 		call("POST /api/v1/queue/polyclinics/{id}/call-next", queueHandler.CallNext)
 		call("POST /api/v1/queue/bookings/{uid}/call", queueHandler.Call)
 		call("POST /api/v1/queue/bookings/{uid}/done", queueHandler.Done)

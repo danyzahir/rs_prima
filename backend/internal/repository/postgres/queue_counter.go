@@ -11,6 +11,19 @@ import (
 
 var ErrCounterAssignment = errors.New("akun petugas tidak ditugaskan di loket ini")
 
+const openCounterNumbers = `SELECT DISTINCT counter_number FROM users
+	WHERE role = 'PETUGAS_LOKET' AND is_active AND NOT is_deleted AND counter_number IS NOT NULL
+	ORDER BY counter_number`
+
+const openDesksCTE = `WITH open_desks AS (SELECT ARRAY(` + openCounterNumbers + `) AS numbers) `
+
+// Waiting tickets fall back to the open desk. A completed check-in keeps its recorded desk.
+const effectiveWaitingCounter = `CASE
+	WHEN b.booking_status = 'BOOKED' AND q.queue_status = 'WAITING'
+	  AND cardinality(open_desks.numbers) = 1
+	  AND NOT (COALESCE(q.counter_number, '') = ANY(open_desks.numbers))
+	THEN open_desks.numbers[1] ELSE COALESCE(q.counter_number, '') END`
+
 func counterForNewBooking(ctx context.Context, tx pgx.Tx, visitDate string) (string, error) {
 	// Serialize desk selection across schedules for the same visit date.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(237710, $1::date - DATE '2000-01-01')`, visitDate); err != nil {
@@ -19,8 +32,7 @@ func counterForNewBooking(ctx context.Context, tx pgx.Tx, visitDate string) (str
 	var counter string
 	err := tx.QueryRow(ctx, `
 		WITH open_counters AS (
-		    SELECT DISTINCT counter_number FROM users
-		    WHERE role = 'PETUGAS_LOKET' AND is_active AND NOT is_deleted AND counter_number IS NOT NULL
+		    `+openCounterNumbers+`
 		), waiting_counts AS (
 		    SELECT q.counter_number, COUNT(*) AS waiting
 		    FROM schedules s JOIN queues q ON q.schedule_id = s.id JOIN bookings b ON b.id = q.booking_id
@@ -61,19 +73,19 @@ func (r *QueueRepository) TransferBookingCounter(ctx context.Context, bookingUID
 		return err
 	}
 	var queueID int64
-	var current string
-	err = tx.QueryRow(ctx, `
-		SELECT q.id, COALESCE(q.counter_number, '')
-		FROM bookings b JOIN queues q ON q.booking_id = b.id
+	var current, effective string
+	err = tx.QueryRow(ctx, openDesksCTE+`
+		SELECT q.id, COALESCE(q.counter_number, ''), `+effectiveWaitingCounter+`
+		FROM bookings b JOIN queues q ON q.booking_id = b.id CROSS JOIN open_desks
 		WHERE b.uid = $1 AND b.booking_status = 'BOOKED' AND q.queue_status = 'WAITING'
-		  AND NOT b.is_deleted AND NOT q.is_deleted FOR UPDATE OF b, q`, bookingUID).Scan(&queueID, &current)
+		  AND NOT b.is_deleted AND NOT q.is_deleted FOR UPDATE OF b, q`, bookingUID).Scan(&queueID, &current, &effective)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrQueueStatus
 	}
 	if err != nil {
 		return err
 	}
-	if assigned != "" && current != assigned {
+	if assigned != "" && effective != assigned {
 		return ErrCounterAssignment
 	}
 	if target == current {
