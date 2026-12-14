@@ -76,6 +76,16 @@
   height: 38px;
 }
 
+.dash-input.rm-readonly {
+  background: #f1f5f9;
+  color: #334155;
+  cursor: default;
+}
+
+.dash-input.rm-readonly::placeholder {
+  color: #475569;
+}
+
 .dash-input.is-highlight {
   border: 1.5px solid #0d9488;
 }

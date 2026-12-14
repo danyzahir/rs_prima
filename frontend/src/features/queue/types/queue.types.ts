@@ -113,10 +113,11 @@ export type CreateBookingInput = {
   visitDate: string;
   sessionName: SessionName;
   doctorInitials: string;
+  scheduleUid?: string;
+  practiceStart?: string;
   complaint: string;
 } & ({ useAccount: true; accountUid: string } | {
   nik: string;
-  medicalRecordNo: string;
   patientName: string;
   birthDate: string;
   gender: 'Laki-laki' | 'Perempuan';

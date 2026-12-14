@@ -6,7 +6,6 @@ interface MobileAkunTabProps {
   email?: string | null;
   initials: string;
   medicalRecordNo: string;
-  nik: string;
   totalVisits: number;
   activeCount: number;
   doneCount: number;
@@ -23,7 +22,6 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
   email,
   initials,
   medicalRecordNo,
-  nik,
   totalVisits,
   activeCount,
   doneCount,
@@ -69,7 +67,6 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
           <p className="text-[12px] text-teal-100 truncate">
             {email || 'Pasien RS Prima'} • {medicalRecordNo}
           </p>
-          <p className="text-[11px] text-teal-200 truncate">NIK: {nik}</p>
         </div>
       </div>
     </header>
@@ -125,18 +122,6 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
           <div>
             <p className="text-[13.5px] font-bold text-slate-800">Keamanan & Kata Sandi</p>
             <p className="text-[11.5px] text-slate-500">Perbarui kata sandi & informasi login akun</p>
-          </div>
-          <ChevronRightIcon className="w-4 h-4 text-slate-400 shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenNotif}
-          className="w-full py-3.5 flex items-center justify-between gap-2 text-left"
-        >
-          <div>
-            <p className="text-[13.5px] font-bold text-slate-800">Notifikasi Panggilan Antrean</p>
-            <p className="text-[11.5px] text-slate-500">Pengingat otomatis sebelum giliran Anda</p>
           </div>
           <ChevronRightIcon className="w-4 h-4 text-slate-400 shrink-0" />
         </button>

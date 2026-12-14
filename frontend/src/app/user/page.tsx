@@ -63,7 +63,6 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
     bookings,
     queueStatus,
     getQuotaStats,
-    getNextQueueCode,
     createBooking,
     cancelBooking,
     setReducedPolling,
@@ -84,6 +83,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   const [doctorInitials, setDoctorInitials] = useState<string>('');
   const [visitDate, setVisitDate] = useState(() => toDisplayDate(todayInJakarta()));
   const [sessionName, setSessionName] = useState<SessionName>('PAGI');
+  const [selectedScheduleUid, setSelectedScheduleUid] = useState<string>();
   const [complaint, setComplaint] = useState('');
   const [formError, setFormError] = useState<{ field: 'complaint' | 'form'; message: string } | null>(null);
 
@@ -204,30 +204,50 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
     return bookings;
   }, [bookings, riwayatFilter]);
 
-  const quota = getQuotaStats(patientType, selectedDoctor?.initials ?? '', visitDate, sessionName);
-  const bookingClosed = visitInputDate < today || isBookingClosed(quota.bookingClosesAt);
-  const estCode = selectedDoctor && !bookingClosed && quota.remaining > 0
-    ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName)
-    : null;
+  const selectedSchedule = selectedScheduleUid ? schedules.find((item) => item.id === selectedScheduleUid) : undefined;
+  const quota = getQuotaStats(patientType, selectedDoctor?.initials ?? '', visitDate, sessionName, selectedScheduleUid);
+  const bookingClosed = visitInputDate < today || isBookingClosed(selectedSchedule?.bookingClosesAt ?? quota.bookingClosesAt);
+  function alreadyBooked(doctor: string, date: string, session: SessionName) {
+    return bookings.some((booking) => booking.bookingStatus !== 'CANCELLED' &&
+      booking.doctorInitials === doctor && toInputDate(booking.visitDate) === date && booking.sessionName === session);
+  }
   const scheduleNotice = scheduleStatus === 'loading' ? 'Memuat jadwal praktik…'
     : scheduleStatus === 'error' ? 'Jadwal gagal dimuat. Buka kembali halaman untuk mencoba lagi.' : null;
-  const bookingUnavailable = scheduleNotice ?? (!selectedDoctor
+  const bookingUnavailable = scheduleNotice ?? (selectedScheduleUid && !selectedSchedule
+    ? 'Jadwal yang dipilih sudah berubah. Pilih ulang dari Jadwal Dokter.'
+    : !selectedDoctor
     ? 'Belum ada jadwal dokter untuk poliklinik, tanggal, dan sesi yang dipilih.'
     : bookingClosed ? BOOKING_CLOSED_MESSAGE
-      : quota.remaining <= 0 ? `Kuota ${patientType} tidak tersedia untuk jadwal ini.` : null);
+      : alreadyBooked(selectedDoctor.initials, visitInputDate, sessionName)
+        ? 'Kamu sudah punya booking untuk dokter, tanggal, dan sesi ini.'
+        : quota.remaining <= 0 ? `Kuota ${patientType} tidak tersedia untuk jadwal ini.` : null);
+
+  const nextAvailableSchedule = bookingUnavailable && !scheduleNotice && selectedPoli
+    ? schedules.filter((schedule) => {
+        const date = toInputDate(schedule.practiceDate);
+        if (!schedule.isActive || schedule.bookingClosed || schedule.polyclinicName !== selectedPoli.name ||
+            date <= visitInputDate || date < today || alreadyBooked(schedule.doctorInitials, date, schedule.sessionName) ||
+            !doctors.some((doctor) => doctor.initials === schedule.doctorInitials && doctor.polyclinicId === selectedPoli.id)) return false;
+        const availability = getQuotaStats(patientType, schedule.doctorInitials, date, schedule.sessionName, schedule.id);
+        return availability.remaining > 0 && !isBookingClosed(schedule.bookingClosesAt ?? availability.bookingClosesAt);
+      }).sort((a, b) => toInputDate(a.practiceDate).localeCompare(toInputDate(b.practiceDate)) ||
+        a.timeRange.localeCompare(b.timeRange))[0]
+    : undefined;
 
   function openTab(next: MobileTab, sub: SubView = 'main') {
     setTab(next);
     setSubView(sub);
+    if (next !== 'booking' || tab !== 'booking' || subView !== 'main') setSelectedScheduleUid(undefined);
     if (next === 'booking') setFormError(null);
   }
 
-  function bookSchedule(poliId: number, initials: string, session: SessionName, date: string) {
-    setPolyclinicId(poliId);
-    setDoctorInitials(initials);
-    setVisitDate(toDisplayDate(toInputDate(date)));
-    setSessionName(session);
+  function bookSchedule(poliId: number, schedule: MasterScheduleRecord) {
     openTab('booking');
+    setPolyclinicId(poliId);
+    setDoctorInitials(schedule.doctorInitials);
+    setVisitDate(toDisplayDate(toInputDate(schedule.practiceDate)));
+    setSessionName(schedule.sessionName);
+    setSelectedScheduleUid(schedule.id);
   }
 
   function markNotificationsRead(ids: string[]) {
@@ -283,6 +303,8 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
         doctorInitials: selectedDoctor.initials,
         visitDate,
         sessionName,
+        scheduleUid: selectedScheduleUid,
+        practiceStart: selectedSchedule?.timeRange.slice(0, 5),
         complaint: complaint.trim(),
       });
       setSelectedTicketId(created.id);
@@ -450,20 +472,40 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
               onChangePoli={(id) => {
                 setPolyclinicId(id);
                 setDoctorInitials('');
+                setSelectedScheduleUid(undefined);
               }}
-              onChangeDoctor={setDoctorInitials}
+              onChangeDoctor={(initials) => {
+                setDoctorInitials(initials);
+                if (initials !== selectedDoctor?.initials) setSelectedScheduleUid(undefined);
+              }}
               visitDate={visitDate}
-              onChangeVisitDate={setVisitDate}
+              onChangeVisitDate={(date) => {
+                if (date !== visitDate) {
+                  setVisitDate(date);
+                  setSelectedScheduleUid(undefined);
+                  setFormError(null);
+                }
+              }}
+              minVisitDate={today}
               sessionName={sessionName}
-              onChangeSessionName={setSessionName}
+              onChangeSessionName={(next) => {
+                setSessionName(next);
+                if (next !== sessionName) setSelectedScheduleUid(undefined);
+              }}
+              selectedTimeRange={selectedSchedule?.timeRange}
               complaint={complaint}
               onChangeComplaint={(value) => {
                 setComplaint(value);
                 if (value.trim() && formError?.field === 'complaint') setFormError(null);
               }}
-              estCode={estCode}
               remainingQuota={quota.remaining}
               bookingUnavailable={bookingUnavailable}
+              nextSchedule={nextAvailableSchedule && selectedPoli ? {
+                label: toInputDate(nextAvailableSchedule.practiceDate) === addDaysToInputDate(today, 1)
+                  ? 'Pilih jadwal besok'
+                  : `Pilih jadwal ${toDisplayDate(toInputDate(nextAvailableSchedule.practiceDate))}`,
+                onSelect: () => bookSchedule(selectedPoli.id, nextAvailableSchedule),
+              } : undefined}
               onSubmit={handleConfirmBooking}
             />
           )}
@@ -488,7 +530,6 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
               email={session.email}
               initials={initials}
               medicalRecordNo={activeTicket?.medicalRecordNo || '—'}
-              nik={identity?.nik ?? ''}
               totalVisits={bookings.length}
               activeCount={activeBookings.length}
               doneCount={bookings.filter((b) => b.queueStatus === 'DONE').length}
@@ -559,7 +600,7 @@ export default function MobileUserPage() {
     <SessionGate>
       {(user, refreshSession) => (
         <ToastProvider key={user.uid}>
-          <QueueProvider includeQuotas={false}>
+          <QueueProvider includeQuotas={false} patientSession={{ uid: user.uid, onChange: refreshSession }}>
             <MobileUserPortalContent initialUser={user} refreshSession={refreshSession} />
           </QueueProvider>
         </ToastProvider>

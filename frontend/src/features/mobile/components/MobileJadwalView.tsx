@@ -22,8 +22,9 @@ interface MobileJadwalViewProps {
     doctorInitials: string,
     visitDate: string,
     sessionName: SessionName,
+    scheduleUid?: string,
   ) => { total: number; booked: number; remaining: number };
-  onBookSchedule: (poliId: number, docInitials: string, session: SessionName, date: string) => void;
+  onBookSchedule: (poliId: number, schedule: MasterScheduleRecord) => void;
 }
 
 const PRACTICE_DAY_FORMAT = new Intl.DateTimeFormat('id-ID', {
@@ -165,7 +166,7 @@ export function MobileJadwalView({
               <ol className="space-y-2.5">
                 {filteredSchedules.map((sch) => {
                   const poli = polyclinics.find((p) => p.name === sch.polyclinicName);
-                  const qStat = getQuotaStats('UMUM', sch.doctorInitials, sch.practiceDate, sch.sessionName);
+                  const qStat = getQuotaStats('UMUM', sch.doctorInitials, sch.practiceDate, sch.sessionName, sch.id);
                   const bookingClosed = isBookingClosed(sch.bookingClosesAt);
                   return (
                     <li key={sch.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
@@ -186,7 +187,7 @@ export function MobileJadwalView({
                         <button
                           type="button"
                           disabled={!poli || bookingClosed}
-                          onClick={() => poli && onBookSchedule(poli.id, sch.doctorInitials, sch.sessionName, sch.practiceDate)}
+                          onClick={() => poli && onBookSchedule(poli.id, sch)}
                           className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#065f46] px-3 text-xs font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
                         >
                           {bookingClosed ? 'Sesi berakhir' : 'Booking'}

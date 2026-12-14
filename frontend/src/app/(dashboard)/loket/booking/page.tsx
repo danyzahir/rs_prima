@@ -22,22 +22,12 @@ import {
   validatePhone,
 } from '@/features/queue/utils/patientValidation';
 
-function generateMedicalRecordNo(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const rand = String(Math.floor(1000 + Math.random() * 9000));
-  return `RM-${y}${m}${d}-${rand}`;
-}
-
 export default function LoketBookingPage() {
   const router = useRouter();
   const {
     polyclinics,
     doctors,
     getQuotaStats,
-    getNextQueueCode,
     createBooking,
   } = useQueueStore();
 
@@ -59,10 +49,6 @@ export default function LoketBookingPage() {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [successBooking, setSuccessBooking] = useState<BookingQueueRecord | null>(null);
-
-  useEffect(() => {
-    setMedicalRecordNo(generateMedicalRecordNo());
-  }, []);
 
   const selectedPoli = polyclinics.find((p) => p.id === polyclinicId) || polyclinics[0] || {
     id: 0,
@@ -94,8 +80,6 @@ export default function LoketBookingPage() {
   const pastVisitDate = toInputDate(visitDate) < todayInJakarta();
   const bookingClosed = pastVisitDate || isBookingClosed(quota.bookingClosesAt);
   const progressPct = quota.total > 0 ? Math.round((quota.booked / quota.total) * 100) : 0;
-  const estQueueCode =
-    doctorsForPoli.length > 0 && !bookingClosed ? getNextQueueCode(selectedDoctor.initials, patientType, visitDate, sessionName) : '-';
 
   function handlePoliChange(nextId: number) {
     setPolyclinicId(nextId);
@@ -149,7 +133,6 @@ export default function LoketBookingPage() {
       const created = await createBooking({
         patientType,
         nik,
-        medicalRecordNo: medicalRecordNo.trim() || generateMedicalRecordNo(),
         patientName,
         birthDate,
         gender,
@@ -163,7 +146,7 @@ export default function LoketBookingPage() {
       });
       setConfirmOpen(false);
       setSuccessBooking(created);
-      setMedicalRecordNo(generateMedicalRecordNo());
+      setMedicalRecordNo(created.medicalRecordNo);
     } catch (err) {
       setConfirmOpen(false);
       setSavedNotice(err instanceof Error ? err.message : 'Gagal membuat booking.');
@@ -226,7 +209,9 @@ export default function LoketBookingPage() {
                 maxLength={16}
                 value={nik}
                 onChange={(e) => {
-                  setNik(sanitizeDigits(e.target.value, 16));
+                  const nextNik = sanitizeDigits(e.target.value, 16);
+                  if (nextNik !== nik) setMedicalRecordNo('');
+                  setNik(nextNik);
                   if (savedNotice) setSavedNotice(null);
                 }}
                 className="dash-input is-highlight"
@@ -238,8 +223,9 @@ export default function LoketBookingPage() {
                 id="bk-rm"
                 type="text"
                 value={medicalRecordNo}
-                onChange={(e) => setMedicalRecordNo(e.target.value)}
-                className="dash-input"
+                readOnly
+                placeholder="Otomatis saat disimpan"
+                className="dash-input rm-readonly"
               />
             </div>
 
@@ -414,8 +400,8 @@ export default function LoketBookingPage() {
           </div>
 
           <div className="est-box">
-            <span>Estimasi Nomor Antrean</span>
-            <strong>{estQueueCode}</strong>
+            <span>Sisa Kuota</span>
+            <strong>{bookingClosed ? 0 : quota.remaining}</strong>
           </div>
 
           <div className="summary-rows">
@@ -430,7 +416,7 @@ export default function LoketBookingPage() {
             <div className="summary-row">
               <span>NIK / RM</span>
               <strong>
-                {nik ? `${nik.slice(0, 4)}...${nik.slice(-4)}` : '—'} / {medicalRecordNo || '—'}
+                {nik ? `${nik.slice(0, 4)}...${nik.slice(-4)}` : '—'} / {medicalRecordNo || 'Otomatis'}
               </strong>
             </div>
             <div className="summary-row">
@@ -490,7 +476,7 @@ export default function LoketBookingPage() {
               <div>
                 <span>Nama / RM</span>
                 <strong>
-                  {patientName} • {medicalRecordNo}
+                  {patientName} • {medicalRecordNo || 'RM otomatis saat disimpan'}
                 </strong>
               </div>
               <div>
@@ -500,9 +486,9 @@ export default function LoketBookingPage() {
                 </strong>
               </div>
               <div>
-                <span>Jadwal &amp; Estimasi</span>
+                <span>Jadwal Kunjungan</span>
                 <strong>
-                  {visitDate} • Sesi {sessionName} ({estQueueCode})
+                  {visitDate} • Sesi {sessionName}
                 </strong>
               </div>
             </div>
@@ -558,6 +544,10 @@ export default function LoketBookingPage() {
             </div>
 
             <div className="modal-detail-rows">
+              <div>
+                <span>Nomor Rekam Medis</span>
+                <strong>{successBooking.medicalRecordNo}</strong>
+              </div>
               <div>
                 <span>Dokter Praktik</span>
                 <strong>{successBooking.doctorName}</strong>

@@ -27,13 +27,15 @@ interface MobileBookingTabProps {
   onChangeDoctor: (initials: string) => void;
   visitDate: string;
   onChangeVisitDate: (v: string) => void;
+  minVisitDate: string;
   sessionName: SessionName;
   onChangeSessionName: (s: SessionName) => void;
+  selectedTimeRange?: string;
   complaint: string;
   onChangeComplaint: (c: string) => void;
-  estCode: string | null;
   remainingQuota: number;
   bookingUnavailable: string | null;
+  nextSchedule?: { label: string; onSelect: () => void };
   onSubmit: (e: React.FormEvent) => void;
 }
 
@@ -54,13 +56,15 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
   onChangeDoctor,
   visitDate,
   onChangeVisitDate,
+  minVisitDate,
   sessionName,
   onChangeSessionName,
+  selectedTimeRange,
   complaint,
   onChangeComplaint,
-  estCode,
   remainingQuota,
   bookingUnavailable,
+  nextSchedule,
   onSubmit,
 }) => (
   <div>
@@ -151,6 +155,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
                 id="booking-date"
                 value={toInputDate(visitDate)}
                 onChange={(value) => onChangeVisitDate(toDisplayDate(value))}
+                min={minVisitDate}
                 className="w-full h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-[12.5px] font-medium text-slate-800 outline-none focus:border-[#0d9488]"
               />
             </div>
@@ -171,12 +176,14 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
             </div>
           </div>
 
+          {selectedTimeRange && <p className="text-xs font-semibold text-[#065f46]">Jam praktik {selectedTimeRange}</p>}
+
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-[12px] font-bold text-slate-800">Pilih Dokter Praktik *</label>
-              {estCode && (
+              {selectedDoctor && !bookingUnavailable && (
                 <span className="text-[11px] font-bold text-[#065f46]">
-                  Est. {estCode} • Sisa {remainingQuota} kuota
+                  Sisa {remainingQuota} kuota
                 </span>
               )}
             </div>
@@ -184,6 +191,15 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
               <p role="status" className="text-[12px] text-slate-600">
                 {bookingUnavailable}
               </p>
+            )}
+            {nextSchedule && (
+              <button
+                type="button"
+                onClick={nextSchedule.onSelect}
+                className="my-2 min-h-9 rounded-full bg-[#065f46] px-3 text-xs font-bold text-white hover:bg-[#0f766e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+              >
+                {nextSchedule.label}
+              </button>
             )}
             <div className="space-y-2">
               {doctorsForPoli.map((doc) => {

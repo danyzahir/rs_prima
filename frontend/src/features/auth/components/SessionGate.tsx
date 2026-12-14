@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ApiError, apiRequest } from '@/lib/apiClient';
 import type { AuthenticatedUser, LoginResponse } from '../types/auth.types';
@@ -11,6 +11,7 @@ export function SessionGate({ children }: { children: (user: AuthenticatedUser, 
   const path = usePathname();
   const [session, setSession] = useState<LoginResponse | null>(null);
   const [sessionRevision, setSessionRevision] = useState(0);
+  const refreshSession = useCallback(() => setSessionRevision((current) => current + 1), []);
   const hasSession = useRef(false);
 
   useEffect(() => {
@@ -67,5 +68,5 @@ export function SessionGate({ children }: { children: (user: AuthenticatedUser, 
     }
   }, [session, allowed, path, router]);
 
-  return session && allowed ? children(session.user, () => setSessionRevision((current) => current + 1)) : null;
+  return session && allowed ? children(session.user, refreshSession) : null;
 }
