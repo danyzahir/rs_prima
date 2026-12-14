@@ -33,7 +33,7 @@ export default function AdminPoliklinikPage() {
     name: '',
     description: '',
     roomNumber: '',
-    floor: 'Lt.1',
+    floor: 'Lantai 1',
     doctorCount: 1,
     isActive: true,
   });
@@ -59,6 +59,8 @@ export default function AdminPoliklinikPage() {
 
   const activeRooms = polyclinics.filter((p) => p.isActive).length;
   const totalDoctors = polyclinics.reduce((acc, p) => acc + p.doctorCount, 0);
+  const floorOptions = [...new Set(['Lantai 1', 'Lantai 2', ...polyclinics.map((p) => p.floor).filter(Boolean)])]
+    .sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
 
   function openAdd() {
     setEditing(null);
@@ -67,7 +69,7 @@ export default function AdminPoliklinikPage() {
       name: '',
       description: '',
       roomNumber: 'Ruang 106 (Lt.1)',
-      floor: 'Lt.1',
+      floor: 'Lantai 1',
       doctorCount: 1,
       isActive: true,
     });
@@ -128,8 +130,7 @@ export default function AdminPoliklinikPage() {
         }}
         filter1Options={[
           { value: 'ALL', label: 'Semua Lantai' },
-          { value: 'Lt.1', label: 'Lantai 1' },
-          { value: 'Lt.2', label: 'Lantai 2' },
+          ...floorOptions.map((floor) => ({ value: floor, label: floor })),
         ]}
         filter1Label="Filter Lantai"
         filter2Value={statusFilter}
@@ -266,6 +267,23 @@ export default function AdminPoliklinikPage() {
                     required
                   />
                 </div>
+              </div>
+              <div className="dash-field">
+                <label htmlFor="poli-floor">Lantai *</label>
+                <input
+                  id="poli-floor"
+                  type="text"
+                  list="poli-floor-options"
+                  value={form.floor}
+                  onChange={(e) => setForm({ ...form, floor: e.target.value })}
+                  placeholder="Lantai 1"
+                  maxLength={50}
+                  className="dash-input"
+                  required
+                />
+                <datalist id="poli-floor-options">
+                  {floorOptions.map((floor) => <option key={floor} value={floor} />)}
+                </datalist>
               </div>
               <div className="dash-field">
                 <label htmlFor="poli-name">Nama Poliklinik *</label>

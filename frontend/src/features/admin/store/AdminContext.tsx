@@ -22,12 +22,12 @@ interface AdminContextValue {
   toggleDoctorStatus: (id: string) => void;
   savePolyclinic: (record: Omit<MasterPolyclinicRecord, 'id'> & { id?: number }) => void;
   togglePolyclinicStatus: (id: number) => void;
-  saveSchedule: (record: Omit<MasterScheduleRecord, 'id' | 'practiceDate'> & { id?: string }, dates: string[]) => Promise<boolean>;
-  saveWeeklyPattern: (input: WeeklyPatternInput) => Promise<boolean>;
+  saveSchedule: (record: Omit<MasterScheduleRecord, 'id' | 'practiceDate'> & { id?: string }, dates: string[]) => Promise<string | null>;
+  saveWeeklyPattern: (input: WeeklyPatternInput) => Promise<string | null>;
   ensureWeekSchedules: (untilDate: string) => Promise<void>;
   toggleScheduleStatus: (id: string) => void;
   releaseVipQuota: (id: string) => void;
-  savePatient: (record: Omit<MasterPatientRecord, 'id'> & { id?: string }) => void;
+  savePatient: (record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'> & { id?: string }) => void;
   saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) => Promise<boolean>;
   toggleUserStatus: (id: string) => void;
 }
@@ -173,10 +173,11 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       const refreshed = await apiRequest<MasterScheduleRecord[]>(`/admin/schedules${untilQuery}`).catch(() => null);
       if (refreshed) setSchedules(refreshed);
       showToast(`${saved.length} jadwal praktik berhasil disimpan.`);
-      return true;
+      return null;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.', { tone: 'warning' });
-      return false;
+      const message = err instanceof Error ? err.message : 'Gagal menyimpan jadwal.';
+      showToast(message, { tone: 'warning' });
+      return message;
     }
   }
 
@@ -201,10 +202,11 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
             ? `Pola mingguan (${saved.length} hari/minggu) disimpan & otomatis berlaku di minggu-minggu berikutnya.`
             : `Jadwal minggu ini (${saved.length} hari) berhasil disimpan.`,
       );
-      return true;
+      return null;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal menyimpan pola mingguan.', { tone: 'warning' });
-      return false;
+      const message = err instanceof Error ? err.message : 'Gagal menyimpan pola mingguan.';
+      showToast(message, { tone: 'warning' });
+      return message;
     }
   }
 
@@ -254,7 +256,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       });
   }
 
-  function savePatient(record: Omit<MasterPatientRecord, 'id'> & { id?: string }) {
+  function savePatient(record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'> & { id?: string }) {
     const isEdit = Boolean(record.id);
     const req = isEdit
       ? apiRequest<MasterPatientRecord>(`/admin/patients/${record.id}`, {

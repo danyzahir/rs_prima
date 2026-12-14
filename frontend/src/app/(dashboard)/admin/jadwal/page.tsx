@@ -298,9 +298,10 @@ export default function AdminJadwalPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<MasterScheduleRecord | null>(null);
   const [applyScope, setApplyScope] = useState<'WEEKLY_PATTERN' | 'SINGLE_DATE'>('WEEKLY_PATTERN');
-  const [editorWeekdays, setEditorWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [editorWeekdays, setEditorWeekdays] = useState<number[]>([]);
   const [repeatWeekly, setRepeatWeekly] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [form, setForm] = useState({
     doctorInitials: '',
     doctorName: '',
@@ -313,6 +314,55 @@ export default function AdminJadwalPage() {
     umumTotal: '25',
     vipTotal: '5',
   });
+
+  const weekly = applyScope === 'WEEKLY_PATTERN';
+  const occupiedDates = useMemo(() => {
+    const dates = new Set<string>();
+    if (!editorOpen || !form.doctorInitials) return dates;
+    const [start, end] = form.timeRange.match(/\d{2}:\d{2}/g) ?? [];
+    if (!start || !end) return dates;
+    // Use the full admin list, including inactive slots hidden by calendar filters.
+    for (const slot of schedules) {
+      if (slot.doctorInitials !== form.doctorInitials) continue;
+      const date = toInputDate(slot.practiceDate);
+      if (date < weekStart || date > weekEnd) continue;
+      const [from, to] = slot.timeRange.match(/\d{2}:\d{2}/g) ?? [];
+      if (!from || !to) continue;
+      // Weekly edits replace the slot with the same start time. Single edits replace only their own ID.
+      if (editingSlot && (weekly ? from === start : slot.id === editingSlot.id)) continue;
+      if (from < end && to > start) dates.add(date);
+    }
+    return dates;
+  }, [editorOpen, editingSlot, weekly, weekStart, weekEnd, schedules, form.doctorInitials, form.timeRange]);
+
+  const availableDays = weekColumns.filter((col) => !occupiedDates.has(col.date)).map((col) => col.iso);
+  const selectedDays = availableDays.filter((day) => editorWeekdays.includes(day));
+  const missingDay = !editingSlot && selectedDays.length === 0;
+  const fullWeek = weekly && availableDays.length === 0;
+  const scheduleWarning = fullWeek
+    ? 'Semua hari sudah terisi untuk sesi ini. Pilih sesi atau minggu lain.'
+    : !weekly && occupiedDates.has(form.practiceDate)
+      ? `Dokter sudah terjadwal pada ${FULL_DATE_FMT.format(utcDate(form.practiceDate))} (${SESSION_META[form.sessionName].range}). Pilih sesi lain.`
+      : null;
+  const warning = scheduleWarning || saveError;
+  const saveDisabled = saving || !form.doctorInitials || missingDay || Boolean(scheduleWarning);
+
+  // Do not restore a previously selected day after switching to a session where it is occupied.
+  useEffect(() => {
+    if (!editorOpen || !weekly) return;
+    setEditorWeekdays((prev) => {
+      const free = prev.filter((day) => !occupiedDates.has(weekColumns[day - 1].date));
+      return free.length === prev.length ? prev : free;
+    });
+  }, [editorOpen, weekly, occupiedDates, weekColumns]);
+
+  useEffect(() => {
+    setSaveError(null);
+  }, [editorOpen, form, editorWeekdays, repeatWeekly, weekly]);
+
+  useEffect(() => {
+    if (saveError) document.getElementById('yc-schedule-warning')?.scrollIntoView({ block: 'nearest' });
+  }, [saveError]);
 
   const loadDoctorSessionPattern = useCallback(
     (
@@ -359,7 +409,7 @@ export default function AdminJadwalPage() {
       activeDoctors[0];
 
     setForm((prev) => ({ ...prev, practiceDate: targetDate }));
-    setEditorWeekdays([targetIso]);
+    setEditorWeekdays(prefillDate ? [targetIso] : []);
     if (preferredDoc) {
       loadDoctorSessionPattern(preferredDoc, targetSession);
     }
@@ -417,25 +467,25 @@ export default function AdminJadwalPage() {
 
   async function handleSaveEditor(e: React.FormEvent) {
     e.preventDefault();
-    if (saving || !form.doctorInitials || form.umumTotal === '' || form.vipTotal === '') return;
+    if (saveDisabled || form.umumTotal === '' || form.vipTotal === '') return;
 
     setSaving(true);
-    let ok = false;
+    let error: string | null;
     if (applyScope === 'WEEKLY_PATTERN' || !editingSlot) {
-      ok = await saveWeeklyPattern({
+      error = await saveWeeklyPattern({
         doctorInitials: form.doctorInitials,
         polyclinicName: form.polyclinicName,
         sessionName: form.sessionName,
         timeRange: form.timeRange,
         weekStart,
-        weekdays: editorWeekdays,
+        weekdays: selectedDays,
         umumTotal: Number(form.umumTotal),
         vipTotal: Number(form.vipTotal),
         repeatWeekly,
         replaceExisting: Boolean(editingSlot),
       });
     } else {
-      ok = await saveSchedule(
+      error = await saveSchedule(
         {
           id: editingSlot.id,
           doctorInitials: form.doctorInitials,
@@ -456,7 +506,8 @@ export default function AdminJadwalPage() {
       );
     }
     setSaving(false);
-    if (ok) {
+    setSaveError(error);
+    if (!error) {
       setEditorOpen(false);
       setEditingSlot(null);
     }
@@ -998,7 +1049,7 @@ export default function AdminJadwalPage() {
             if (e.target === e.currentTarget && !saving) setEditorOpen(false);
           }}
         >
-          <form onSubmit={handleSaveEditor} className="yc-floating-editor">
+          <form onSubmit={handleSaveEditor} className="yc-floating-editor" inert={saving}>
             <div className="yc-editor-head">
               <h3>{editingSlot ? 'Edit Jadwal' : 'Atur Jadwal Mingguan'}</h3>
               <button
@@ -1090,6 +1141,8 @@ export default function AdminJadwalPage() {
 
                 <select
                   aria-label="Pilih Sesi Praktik"
+                  aria-invalid={Boolean(scheduleWarning)}
+                  aria-describedby={warning ? 'yc-schedule-warning' : undefined}
                   value={form.sessionName}
                   onChange={(e) => {
                     const ses = e.target.value as SessionName;
@@ -1132,15 +1185,19 @@ export default function AdminJadwalPage() {
 
                 {(applyScope === 'WEEKLY_PATTERN' || !editingSlot) ? (
                   <>
-                    <div className="yc-weekday-pills" role="group" aria-label="Pilih hari Senin sampai Sabtu">
+                    <div className="yc-weekday-pills" role="group" aria-label="Pilih hari Senin sampai Sabtu" aria-describedby={warning ? 'yc-schedule-warning' : undefined}>
                       {weekColumns.map((col) => {
-                        const checked = editorWeekdays.includes(col.iso);
+                        const occupied = occupiedDates.has(col.date);
+                        const checked = selectedDays.includes(col.iso);
                         return (
                           <button
                             key={col.iso}
                             type="button"
                             className="yc-wd-pill"
                             aria-pressed={checked}
+                            disabled={occupied}
+                            aria-label={`${col.full} ${col.shortDate}${occupied ? ', sudah terjadwal' : ''}`}
+                            title={occupied ? 'Dokter sudah terjadwal pada sesi ini' : undefined}
                             onClick={() => toggleEditorWeekday(col.iso)}
                           >
                             <strong>{col.short}</strong>
@@ -1149,18 +1206,20 @@ export default function AdminJadwalPage() {
                         );
                       })}
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                      <span>
-                        {repeatWeekly
-                          ? 'Otomatis lanjut ke minggu-minggu berikutnya'
-                          : 'Hanya untuk minggu yang tampil'}
-                      </span>
+                    <div className="yc-day-legend">
+                      <span>Terisi</span>
+                      <span>Tersedia</span>
+                      <span>Dipilih</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-slate-500">
+                      <span>{repeatWeekly ? 'Berulang setiap minggu' : 'Hanya minggu ini'}</span>
                       <button
                         type="button"
-                        className="font-extrabold text-teal-700 hover:underline"
-                        onClick={() => setEditorWeekdays([1, 2, 3, 4, 5, 6])}
+                        className="font-extrabold text-teal-700 hover:underline disabled:text-slate-400"
+                        disabled={fullWeek}
+                        onClick={() => setEditorWeekdays(availableDays)}
                       >
-                        Sen–Sab
+                        {editingSlot ? 'Pilih semua' : 'Pilih semua yang kosong'}
                       </button>
                     </div>
                   </>
@@ -1169,6 +1228,18 @@ export default function AdminJadwalPage() {
                     {FULL_DATE_FMT.format(utcDate(form.practiceDate))} ·{' '}
                     Perubahan untuk tanggal ini saja
                   </span>
+                )}
+                {warning && (
+                  <div className="yc-schedule-warning" id="yc-schedule-warning" role="alert">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3z" />
+                      <path d="M12 9v4m0 4h.01" />
+                    </svg>
+                    <div>
+                      <strong>{fullWeek ? 'Sesi penuh' : scheduleWarning ? 'Jadwal bentrok' : 'Jadwal gagal disimpan'}</strong>
+                      {warning}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
@@ -1265,7 +1336,7 @@ export default function AdminJadwalPage() {
               <button
                 type="submit"
                 className="yc-btn-save"
-                disabled={saving || !form.doctorInitials}
+                disabled={saveDisabled}
               >
                 {saving ? 'Menyimpan…' : 'Simpan'}
               </button>

@@ -32,7 +32,6 @@ export default function AdminPasienPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [editing, setEditing] = useState<MasterPatientRecord | null>(null);
   const [form, setForm] = useState({
-    medicalRecordNo: '',
     fullName: '',
     nik: '',
     category: 'UMUM' as PatientCategoryType,
@@ -69,7 +68,6 @@ export default function AdminPasienPage() {
     setEditing(null);
     setFormError(null);
     setForm({
-      medicalRecordNo: `RM-2024-00${124 + patients.length}`,
       fullName: '',
       nik: '',
       category: 'UMUM',
@@ -85,7 +83,6 @@ export default function AdminPasienPage() {
     setEditing(pat);
     setFormError(null);
     setForm({
-      medicalRecordNo: pat.medicalRecordNo,
       fullName: pat.fullName,
       nik: pat.nik,
       category: pat.category,
@@ -124,7 +121,6 @@ export default function AdminPasienPage() {
     }
     savePatient({
       id: editing?.id,
-      medicalRecordNo: form.medicalRecordNo.trim(),
       fullName: form.fullName.trim(),
       nik: form.nik.trim(),
       category: form.category,
@@ -313,13 +309,14 @@ export default function AdminPasienPage() {
               {formError && <AlertBanner tone="error">{formError}</AlertBanner>}
               <div className="bk-fields-2">
                 <div className="dash-field">
-                  <label htmlFor="pat-rm">No. Rekam Medis</label>
+                  <label htmlFor="pat-rm">No. Rekam Medis (Otomatis)</label>
                   <input
                     id="pat-rm"
                     type="text"
-                    value={form.medicalRecordNo}
-                    onChange={(e) => setForm({ ...form, medicalRecordNo: e.target.value })}
-                    className="dash-input"
+                    value={editing?.medicalRecordNo ?? ''}
+                    readOnly
+                    placeholder="Otomatis saat disimpan"
+                    className="dash-input rm-readonly"
                   />
                 </div>
                 <div className="dash-field">
