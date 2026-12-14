@@ -25,6 +25,10 @@ func NewQueueHandler(repo *postgres.QueueRepository) *QueueHandler {
 
 func (h *QueueHandler) GetState(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.UserFromContext(r.Context())
+	if expected := r.Header.Get(middleware.ExpectedAccountHeader); expected != "" && (user.Role != domain.RoleUser || expected != user.UID) {
+		response.Error(w, http.StatusForbidden, "sesi akun pasien berubah")
+		return
+	}
 	state, err := h.repo.GetState(r.Context(), user, r.URL.Query().Get("quotas") != "0")
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "gagal mengambil data antrean")
@@ -79,7 +83,8 @@ func (h *QueueHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusForbidden, err.Error())
 		return
 	}
-	if errors.Is(err, postgres.ErrQuotaFull) || errors.Is(err, postgres.ErrBookingClosed) || errors.Is(err, postgres.ErrBookingDuplicate) {
+	if errors.Is(err, postgres.ErrQuotaFull) || errors.Is(err, postgres.ErrBookingClosed) ||
+		errors.Is(err, postgres.ErrBookingDuplicate) || errors.Is(err, postgres.ErrBookingScheduleChanged) {
 		response.Error(w, http.StatusConflict, err.Error())
 		return
 	}

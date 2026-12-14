@@ -37,6 +37,33 @@ type expiredPatientBooking struct {
 	patientType, initials         string
 }
 
+// Booking writes lock the doctor before locking booking and schedule rows.
+func lockBookingDoctor(ctx context.Context, tx pgx.Tx, bookingUID, ownerUID string) error {
+	var doctorID int64
+	err := tx.QueryRow(ctx, `
+		SELECT d.id FROM bookings b JOIN schedules s ON s.id = b.schedule_id JOIN doctors d ON d.id = s.doctor_id
+		WHERE b.uid = $1 AND NOT b.is_deleted
+		  AND ($2 = '' OR b.booked_by_patient_user_id = (SELECT id FROM users WHERE uid = $2))
+		FOR UPDATE OF d`, bookingUID, ownerUID).Scan(&doctorID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrQueueStatus
+	}
+	return err
+}
+
+func practiceSessionBounds(session string) (start, end string) {
+	switch session {
+	case "PAGI":
+		return "00:00", "12:00"
+	case "SIANG":
+		return "12:00", "16:00"
+	case "SORE":
+		return "16:00", "24:00"
+	default:
+		return "", ""
+	}
+}
+
 func findExpiredPatientBooking(ctx context.Context, db rescheduleQuerier, bookingUID, ownerUID string, lock bool) (expiredPatientBooking, error) {
 	query := `
 		SELECT b.id, b.quota_id, s.doctor_id, s.polyclinic_id, b.patient_type, q.doctor_initials
@@ -78,6 +105,9 @@ func (r *QueueRepository) ConfirmPatientReschedule(ctx context.Context, bookingU
 	}
 	defer tx.Rollback(ctx)
 
+	if err := lockBookingDoctor(ctx, tx, bookingUID, ownerUID); err != nil {
+		return nil, err
+	}
 	booking, err := findExpiredPatientBooking(ctx, tx, bookingUID, ownerUID, true)
 	if err != nil {
 		return nil, err
@@ -107,21 +137,26 @@ func reserveBookingQuota(ctx context.Context, tx pgx.Tx, scheduleID int64, patie
 	return id, categoryID, err
 }
 
-// The caller holds the schedule lock while assigning the first available queue number.
-func nextScheduleQueueNumber(ctx context.Context, tx pgx.Tx, scheduleID int64, patientType string) (int, error) {
+// The doctor lock serializes number allocation across all slots of the session.
+func nextSessionQueueNumber(ctx context.Context, tx pgx.Tx, doctorID int64, visitDate, start, end, patientType string) (int, error) {
 	startNumber := 1
 	if patientType == "UMUM" {
 		if err := tx.QueryRow(ctx, `
-			SELECT 1 + COALESCE((SELECT total_quota FROM schedule_quotas
-			WHERE schedule_id = $1 AND patient_type = 'VIP' AND NOT is_deleted), 0)
-		`, scheduleID).Scan(&startNumber); err != nil {
+			SELECT 1 + COALESCE(SUM(sq.total_quota), 0)
+			FROM schedules s JOIN schedule_quotas sq ON sq.schedule_id = s.id
+			WHERE s.doctor_id = $1 AND s.practice_date = $2::date AND s.start_time >= $3::time AND s.start_time < $4::time
+			  AND NOT s.is_deleted AND s.is_active AND NOT s.booking_closed
+			  AND sq.patient_type = 'VIP' AND NOT sq.is_deleted AND sq.is_active
+		`, doctorID, visitDate, start, end).Scan(&startNumber); err != nil {
 			return 0, err
 		}
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT q.queue_number FROM queues q JOIN bookings b ON b.id = q.booking_id
-		WHERE q.schedule_id = $1 AND NOT q.is_deleted AND NOT b.is_deleted AND b.booking_status <> 'CANCELLED'
-	`, scheduleID)
+		SELECT q.queue_number FROM schedules s
+		JOIN queues q ON q.schedule_id = s.id JOIN bookings b ON b.id = q.booking_id
+		WHERE s.doctor_id = $1 AND s.practice_date = $2::date AND s.start_time >= $3::time AND s.start_time < $4::time
+		  AND NOT q.is_deleted AND NOT b.is_deleted AND b.booking_status <> 'CANCELLED' AND q.queue_number >= $5
+	`, doctorID, visitDate, start, end, startNumber)
 	if err != nil {
 		return 0, err
 	}
@@ -162,8 +197,11 @@ func findRescheduleSlot(ctx context.Context, db rescheduleQuerier, bookingID, do
 		  AND d.polyclinic_id = s.polyclinic_id AND s.end_time > s.start_time
 		  AND sq.is_active AND NOT sq.is_deleted AND sq.remaining_quota > 0 AND sq.booked_count < sq.total_quota
 		  AND NOT EXISTS (
-		      SELECT 1 FROM bookings existing
-		      WHERE existing.schedule_id = s.id AND NOT existing.is_deleted AND existing.booking_status <> 'CANCELLED'
+		      SELECT 1 FROM schedules occupied JOIN bookings existing ON existing.schedule_id = occupied.id
+		      WHERE occupied.doctor_id = s.doctor_id AND occupied.practice_date = s.practice_date
+		        AND occupied.start_time >= CASE WHEN s.start_time < TIME '12:00' THEN TIME '00:00' WHEN s.start_time < TIME '16:00' THEN TIME '12:00' ELSE TIME '16:00' END
+		        AND occupied.start_time < CASE WHEN s.start_time < TIME '12:00' THEN TIME '12:00' WHEN s.start_time < TIME '16:00' THEN TIME '16:00' ELSE TIME '24:00' END
+		        AND NOT existing.is_deleted AND existing.booking_status <> 'CANCELLED'
 		        AND (existing.booked_by_patient_user_id = source.booked_by_patient_user_id OR existing.patient_id = source.patient_id)
 		  )
 		ORDER BY s.practice_date, s.start_time, s.id
@@ -197,25 +235,26 @@ func moveExpiredBooking(ctx context.Context, tx pgx.Tx, bookingID, oldQuotaID, d
 	if err := tx.QueryRow(ctx, `SELECT booked_by_patient_user_id, patient_id FROM bookings WHERE id = $1`, bookingID).Scan(&ownerID, &patientID); err != nil {
 		return nil, err
 	}
-	if err := ensureUniqueBooking(ctx, tx, nextID, ownerID, patientID); err != nil {
+	session := inferSessionName(slot.offer.PracticeStart)
+	start, end := practiceSessionBounds(session)
+	if err := ensureUniqueSessionBooking(ctx, tx, doctorID, slot.offer.VisitDate, start, end, ownerID, patientID); err != nil {
 		if expected != nil && errors.Is(err, ErrBookingDuplicate) {
 			return nil, ErrRescheduleOfferChanged
 		}
 		return nil, err
 	}
 	moved := QueueRescheduleDTO{
-		VisitDate: slot.offer.VisitDate, PracticeStart: slot.offer.PracticeStart, CheckInClosesAt: slot.closesAt,
+		VisitDate: slot.offer.VisitDate, PracticeStart: slot.offer.PracticeStart, SessionName: session, CheckInClosesAt: slot.closesAt,
 	}
 	newQuotaID, _, err := reserveBookingQuota(ctx, tx, nextID, patientType)
 	if err != nil {
 		return nil, err
 	}
-	moved.QueueNumber, err = nextScheduleQueueNumber(ctx, tx, nextID, patientType)
+	moved.QueueNumber, err = nextSessionQueueNumber(ctx, tx, doctorID, slot.offer.VisitDate, start, end, patientType)
 	if err != nil {
 		return nil, err
 	}
 	moved.QueueCode = fmt.Sprintf("%s-%02d", initials, moved.QueueNumber)
-	moved.SessionName = inferSessionName(moved.PracticeStart)
 	if _, err := tx.Exec(ctx, `
 		UPDATE schedule_quotas SET booked_count = GREATEST(booked_count - 1, 0),
 		    remaining_quota = GREATEST(total_quota - GREATEST(booked_count - 1, 0), 0), updated_at = NOW()

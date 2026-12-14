@@ -15,6 +15,7 @@ const authUserKey contextKey = "auth_user"
 
 const AccessCookieName = "rs_prima_access_token"
 const RefreshCookieName = "rs_prima_refresh_token"
+const ExpectedAccountHeader = "X-RS-Prima-Account"
 
 // RequireAuth verifies the JWT access token from HttpOnly cookie or Authorization Bearer header.
 func RequireAuth(tokens domain.TokenService, lookup func(context.Context, string) (*domain.AuthenticatedUser, error)) func(http.Handler) http.Handler {

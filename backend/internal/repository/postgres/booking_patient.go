@@ -15,25 +15,7 @@ var errPatientIdentityMismatch = errors.New("identitas pasien tidak cocok dengan
 var ErrCheckInProfileConflict = errors.New("NIK di tiket terkait dengan identitas lain di Master Pasien. Periksa NIK, nama, dan tanggal lahir sesuai KTP pasien")
 var ErrBookingDuplicate = errors.New("pasien sudah memiliki booking untuk jadwal dokter ini")
 
-// The caller must lock the destination schedule before checking for another booking.
-func ensureUniqueBooking(ctx context.Context, tx pgx.Tx, scheduleID int64, ownerID, patientID *int64) error {
-	var exists bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM bookings
-		WHERE schedule_id = $1 AND NOT is_deleted AND booking_status <> 'CANCELLED'
-		  AND (booked_by_patient_user_id = $2 OR patient_id = $3)
-	)`, scheduleID, ownerID, patientID).Scan(&exists)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return ErrBookingDuplicate
-	}
-	return nil
-}
-
-// The booking form identifies a doctor, date and session. A fallback slot in that
-// same session must not turn a repeated submission into another active booking.
+// The caller holds the doctor lock across the duplicate check and ticket write.
 func ensureUniqueSessionBooking(ctx context.Context, tx pgx.Tx, doctorID int64, visitDate, start, end string, ownerID, patientID *int64) error {
 	var exists bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
@@ -161,14 +143,11 @@ func findOrRegisterBookingPatient(ctx context.Context, tx pgx.Tx, categoryID int
 	}
 	err := find()
 	if errors.Is(err, pgx.ErrNoRows) {
-		if details.RecordNo == "" {
-			details.RecordNo = "RM-" + uuid.NewString()[:12]
-		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO patients (uid, category_id, nik, full_name, medical_record_no, address, gender, date_of_birth, phone)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9)
-			ON CONFLICT (nik) DO NOTHING RETURNING id`, uuid.NewString(), categoryID, details.NIK, details.Name,
-			details.RecordNo, details.Address, details.Gender, details.BirthDate, details.Phone).Scan(&details.ID)
+			INSERT INTO patients (uid, category_id, nik, full_name, address, gender, date_of_birth, phone)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8)
+			ON CONFLICT (nik) DO NOTHING RETURNING id, medical_record_no`, uuid.NewString(), categoryID, details.NIK, details.Name,
+			details.Address, details.Gender, details.BirthDate, details.Phone).Scan(&details.ID, &details.RecordNo)
 		if err == nil {
 			return details, nil
 		}
