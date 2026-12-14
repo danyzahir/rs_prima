@@ -32,7 +32,7 @@ func TestRepeatScheduleWeek(t *testing.T) {
 	if !strings.HasPrefix(database, "rs_prima_week_test_") {
 		t.Fatal("requires a disposable rs_prima_week_test_ database")
 	}
-	if err = RunMigrations(ctx, pool, migrations.InitSchemaSQL); err != nil {
+	if err = RunMigrations(ctx, pool, migrations.Files); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)

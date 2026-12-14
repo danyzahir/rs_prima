@@ -1,8 +1,11 @@
 package migrations
 
-import _ "embed"
+import "embed"
 
-// InitSchemaSQL contains the embedded PostgreSQL DDL for all 9 ERD tables.
+// Files contains the versioned PostgreSQL migrations in filename order.
 //
-//go:embed 001_init_schema.sql
-var InitSchemaSQL string
+//go:embed *.sql
+var Files embed.FS
+
+// InitSchemaSQL is retained for local diagnostic programs.
+var InitSchemaSQL = Files

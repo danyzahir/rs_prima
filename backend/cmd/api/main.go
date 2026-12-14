@@ -42,7 +42,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := postgres.RunMigrations(ctx, pool, migrations.InitSchemaSQL); err != nil {
+	if err := postgres.RunMigrations(ctx, pool, migrations.Files); err != nil {
 		log.Fatalf("gagal menjalankan migrasi skema: %v", err)
 	}
 

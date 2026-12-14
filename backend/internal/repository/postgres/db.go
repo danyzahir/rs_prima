@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"time"
 
@@ -70,13 +71,52 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// RunMigrations executes the embedded DDL schema idempotently.
-func RunMigrations(ctx context.Context, pool *pgxpool.Pool, schemaSQL string) error {
+// RunMigrations applies missing migrations in filename order and records them atomically.
+func RunMigrations(ctx context.Context, pool *pgxpool.Pool, source fs.FS) error {
+	files, err := fs.Glob(source, "*.sql")
+	if err != nil {
+		return fmt.Errorf("find SQL migrations: %w", err)
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("no SQL migrations found")
+	}
 	migCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-
-	if _, err := pool.Exec(migCtx, schemaSQL); err != nil {
-		return fmt.Errorf("execute schema migration: %w", err)
+	tx, err := pool.Begin(migCtx)
+	if err != nil {
+		return fmt.Errorf("begin migration: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(migCtx, `SELECT pg_advisory_xact_lock(237711, 1)`); err != nil {
+		return fmt.Errorf("lock migrations: %w", err)
+	}
+	if _, err := tx.Exec(migCtx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		filename TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	)`); err != nil {
+		return fmt.Errorf("initialize migration history: %w", err)
+	}
+	for _, file := range files {
+		var applied bool
+		if err := tx.QueryRow(migCtx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE filename = $1)`, file).Scan(&applied); err != nil {
+			return fmt.Errorf("check migration %s: %w", file, err)
+		}
+		if applied {
+			continue
+		}
+		contents, err := fs.ReadFile(source, file)
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", file, err)
+		}
+		if _, err := tx.Exec(migCtx, string(contents)); err != nil {
+			return fmt.Errorf("apply migration %s: %w", file, err)
+		}
+		if _, err := tx.Exec(migCtx, `INSERT INTO schema_migrations (filename) VALUES ($1)`, file); err != nil {
+			return fmt.Errorf("record migration %s: %w", file, err)
+		}
+	}
+	if err := tx.Commit(migCtx); err != nil {
+		return fmt.Errorf("commit migrations: %w", err)
 	}
 	return nil
 }
