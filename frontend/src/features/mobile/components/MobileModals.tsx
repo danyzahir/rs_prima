@@ -67,7 +67,7 @@ export const MobileNotificationModal: React.FC<{
         <button
           type="button"
           onClick={onMarkAllRead}
-          className="px-2.5 py-1 rounded-full bg-teal-50 text-[#0d9488] text-[11px] font-bold hover:bg-teal-100 shrink-0 transition"
+          className="inline-flex h-9 min-w-[108px] shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-gradient-to-r from-[#065f46] via-[#0f766e] to-[#047857] px-3 text-[11px] font-extrabold text-white shadow-sm transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
         >
           Tandai dibaca
         </button>

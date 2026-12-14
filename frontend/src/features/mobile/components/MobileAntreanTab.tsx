@@ -2,8 +2,8 @@ import React from 'react';
 import { Button } from '@/components/ui';
 import type { BookingQueueRecord, QueueStatus } from '@/features/queue/types/queue.types';
 import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
-import { getStatusBadge } from '../types';
 import { QrCodeSvg } from './MobileIcons';
+import { MobileBookingStatusBadge } from './MobileBookingStatusBadge';
 import { MobileTopHeader } from './MobileTopHeader';
 import { MobileReschedulePanel } from './MobileReschedulePanel';
 
@@ -25,6 +25,23 @@ const QUEUE_STEPS: { status: QueueStatus; label: string }[] = [
   { status: 'CALLED', label: 'Dipanggil' },
   { status: 'DONE', label: 'Selesai' },
 ];
+
+function QueueCallStatus({ ticket, currentCalledCode }: { ticket: BookingQueueRecord; currentCalledCode?: string }) {
+  const completed = ticket.queueStatus === 'DONE';
+  const cancelled = ticket.bookingStatus === 'CANCELLED';
+
+  let value = 'Menunggu panggilan loket/poli';
+  if (cancelled) value = 'Dibatalkan';
+  else if (completed) value = 'Pemanggilan selesai';
+  else if (currentCalledCode) value = `${currentCalledCode} (Sedang dilayani)`;
+
+  return (
+    <div className="py-2.5 flex justify-between gap-2">
+      <span className="text-slate-500">{completed || cancelled ? 'Status Panggilan' : 'Dipanggil Kini'}</span>
+      <span className="font-bold text-[#0d9488] text-right">{value}</span>
+    </div>
+  );
+}
 
 function QueueProgress({ status }: { status: QueueStatus }) {
   const current = QUEUE_STEPS.findIndex((step) => step.status === status);
@@ -149,13 +166,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
               <h2 className="text-[14px] font-extrabold text-[#065f46]">
                 Detail Pendaftaran Antrean
               </h2>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                  getStatusBadge(activeTicket).cls
-                }`}
-              >
-                {getStatusBadge(activeTicket).label}
-              </span>
+              <MobileBookingStatusBadge booking={activeTicket} />
             </div>
 
             {activeTicket.bookingStatus !== 'CANCELLED' && <QueueProgress status={activeTicket.queueStatus} />}
@@ -189,17 +200,10 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
                 <span className="text-slate-500">Jadwal</span>
                 <span className="font-bold text-slate-800 text-right">
                   {activeTicket.visitDate} • Sesi {activeTicket.sessionName}
-                  {activeTicket.rescheduledAt && activeTicket.practiceStart && ` (${activeTicket.practiceStart} WIB)`}
+                  {activeTicket.practiceStart && ` (${activeTicket.practiceStart} WIB)`}
                 </span>
               </div>
-              <div className="py-2.5 flex justify-between gap-2">
-                <span className="text-slate-500">Dipanggil Kini</span>
-                <span className="font-bold text-[#0d9488] text-right">
-                  {currentCalledCode
-                    ? `${currentCalledCode} (Sedang dilayani)`
-                    : 'Menunggu panggilan loket/poli'}
-                </span>
-              </div>
+              <QueueCallStatus ticket={activeTicket} currentCalledCode={currentCalledCode} />
             </div>
 
             <div className="space-y-2 pt-1">

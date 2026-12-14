@@ -1,7 +1,7 @@
 import React from 'react';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
-import { getStatusBadge } from '../types';
 import { ChevronRightIcon } from './MobileIcons';
+import { MobileBookingStatusBadge } from './MobileBookingStatusBadge';
 import { MobileTopHeader } from './MobileTopHeader';
 
 interface MobileRiwayatViewProps {
@@ -74,17 +74,14 @@ export const MobileRiwayatView: React.FC<MobileRiwayatViewProps> = ({
           </div>
         ) : (
           filteredRiwayat.map((b) => {
-            const badge = getStatusBadge(b);
             const isActive = b.bookingStatus !== 'CANCELLED' && b.queueStatus !== 'DONE';
             return (
               <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
                 <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <span className="text-[11.5px] font-semibold text-slate-500 font-mono">
+                  <span className="min-w-0 truncate text-[11.5px] font-semibold text-slate-500 font-mono" title={b.bookingCode}>
                     {b.bookingCode}
                   </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${badge.cls}`}>
-                    {badge.label}
-                  </span>
+                  <MobileBookingStatusBadge booking={b} />
                 </div>
 
                 <div className="flex items-start gap-3">
@@ -112,6 +109,7 @@ export const MobileRiwayatView: React.FC<MobileRiwayatViewProps> = ({
                     <p className="text-[12px] text-slate-600 truncate mt-0.5">{b.doctorName}</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
                       {b.visitDate} • Sesi {b.sessionName}
+                      {b.practiceStart && ` (${b.practiceStart} WIB)`}
                     </p>
                   </div>
                 </div>
