@@ -1,7 +1,7 @@
 import React from 'react';
 import { Button } from '@/components/ui';
 import type { BookingQueueRecord, QueueStatus } from '@/features/queue/types/queue.types';
-import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
+import { formatJakartaTime, isCheckInExpired } from '@/features/queue/utils/patientValidation';
 import { QrCodeSvg } from './MobileIcons';
 import { MobileBookingStatusBadge } from './MobileBookingStatusBadge';
 import { MobileTopHeader } from './MobileTopHeader';
@@ -176,6 +176,12 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
                 <div className="py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500">Loket Check-In</span>
                   <span className="font-bold text-slate-800 text-right">{activeTicket.counterNumber}</span>
+                </div>
+              )}
+              {activeTicket.bookingStatus === 'BOOKED' && activeTicket.checkInClosesAt !== undefined && (
+                <div className="py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500">Check-in sebelum</span>
+                  <span className="font-bold text-slate-800 text-right">{formatJakartaTime(activeTicket.checkInClosesAt)}</span>
                 </div>
               )}
               <div className="py-2.5 flex justify-between gap-2">

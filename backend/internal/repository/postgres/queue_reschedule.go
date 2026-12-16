@@ -26,7 +26,6 @@ type QueueRescheduleOffer struct {
 }
 
 var ErrRescheduleUnavailable = errors.New("jadwal ini tidak bisa dipakai untuk check-in dan belum ada jadwal berikutnya dengan kuota tersedia")
-
 var ErrRescheduleOfferChanged = errors.New("jadwal yang ditawarkan berubah atau kuotanya habis. Cek jadwal berikutnya lagi")
 
 type rescheduleQuerier interface {
@@ -61,7 +60,7 @@ func findExpiredPatientBooking(ctx context.Context, db rescheduleQuerier, bookin
 		WHERE b.uid = $1 AND b.booked_by_patient_user_id = (SELECT id FROM users WHERE uid = $2)
 		  AND NOT b.is_deleted AND NOT q.is_deleted
 		  AND b.booking_status = 'BOOKED' AND q.queue_status = 'WAITING'
-		  AND s.practice_date + s.end_time <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')`
+		  AND ` + checkInClosesAtJakarta + ` <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')`
 	if lock {
 		query += " FOR UPDATE OF b, q"
 	}
@@ -120,7 +119,7 @@ type rescheduleSlot struct {
 func findRescheduleSlot(ctx context.Context, db rescheduleQuerier, bookingID, doctorID, poliID int64, patientType, scheduleUID string, lock bool) (rescheduleSlot, error) {
 	query := `
 		SELECT s.id, s.uid, TO_CHAR(s.practice_date, 'YYYY-MM-DD'), TO_CHAR(s.start_time, 'HH24:MI'),
-		       ` + scheduleClosesAtMillis + `
+		       ` + checkInClosesAtMillis + `
 		FROM schedules s
 		JOIN schedule_quotas sq ON sq.schedule_id = s.id AND sq.patient_type = $3
 		JOIN doctors d ON d.id = s.doctor_id
@@ -129,6 +128,7 @@ func findRescheduleSlot(ctx context.Context, db rescheduleQuerier, bookingID, do
 		WHERE s.doctor_id = $1 AND s.polyclinic_id = $2
 		  AND ($4 = '' OR s.uid = $4)
 		  AND s.practice_date > (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date
+		  AND ` + checkInClosesAtJakarta + ` > s.practice_date::timestamp
 		  AND EXTRACT(ISODOW FROM s.practice_date) <> 7
 		  AND s.is_active AND NOT s.is_deleted AND NOT s.booking_closed AND d.is_active AND NOT d.is_deleted AND p.is_active AND NOT p.is_deleted
 		  AND d.polyclinic_id = s.polyclinic_id AND s.end_time > s.start_time

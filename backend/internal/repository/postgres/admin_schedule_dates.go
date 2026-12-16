@@ -144,6 +144,7 @@ func (r *AdminRepository) RepeatScheduleWeek(ctx context.Context, startDate stri
 	rows, err := tx.Query(ctx, `
 		SELECT s.uid,d.id,p.id,d.initials,d.full_name,d.specialization,p.name,p.room_number,
 		       s.practice_date::text,TO_CHAR(s.start_time,'HH24:MI'),TO_CHAR(s.end_time,'HH24:MI'),
+		       COALESCE(TO_CHAR(s.booking_cutoff_time, 'HH24:MI'), ''), COALESCE(TO_CHAR(s.checkin_cutoff_time, 'HH24:MI'), ''),
 		       qu.category_id,qv.category_id,qu.total_quota,qv.total_quota
 		FROM schedules s JOIN doctors d ON d.id=s.doctor_id JOIN polyclinics p ON p.id=s.polyclinic_id
 		JOIN schedule_quotas qu ON qu.schedule_id=s.id AND qu.patient_type='UMUM' AND NOT qu.is_deleted AND qu.is_active
@@ -164,7 +165,8 @@ func (r *AdminRepository) RepeatScheduleWeek(ctx context.Context, startDate stri
 	var source []slot
 	for rows.Next() {
 		var s slot
-		if err = rows.Scan(&s.item.ID, &s.doctorID, &s.poliID, &s.item.DoctorInitials, &s.item.DoctorName, &s.item.Specialization, &s.item.PolyclinicName, &s.item.RoomShort, &s.item.PracticeDate, &s.start, &s.end, &s.umumCat, &s.vipCat, &s.item.UMUMTotal, &s.item.VIPTotal); err != nil {
+		if err = rows.Scan(&s.item.ID, &s.doctorID, &s.poliID, &s.item.DoctorInitials, &s.item.DoctorName, &s.item.Specialization, &s.item.PolyclinicName, &s.item.RoomShort, &s.item.PracticeDate, &s.start, &s.end,
+			&s.item.BookingCutoffTime, &s.item.CheckInCutoffTime, &s.umumCat, &s.vipCat, &s.item.UMUMTotal, &s.item.VIPTotal); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"rs-prima-backend/internal/domain"
 )
 
 func (r *AdminRepository) CreateSchedule(ctx context.Context, req AdminScheduleDTO) (*AdminScheduleDTO, error) {
@@ -116,17 +118,27 @@ func checkScheduleSlot(ctx context.Context, tx pgx.Tx, doctorID int64, date, sta
 }
 
 func insertScheduleWithQuotas(ctx context.Context, tx pgx.Tx, req *AdminScheduleDTO, doctorID, poliID, umumCatID, vipCatID int64, startHM, endHM string) error {
+	if req.BookingCutoffTime == "" && req.CheckInCutoffTime == "" {
+		booking, checkIn, err := domain.DefaultScheduleCutoffs(endHM)
+		if err != nil {
+			return err
+		}
+		req.BookingCutoffTime, req.CheckInCutoffTime = booking, checkIn
+	}
+	if err := validateScheduleCutoffs(req.BookingCutoffTime, req.CheckInCutoffTime, endHM); err != nil {
+		return err
+	}
 	if err := checkScheduleSlot(ctx, tx, doctorID, req.PracticeDate, startHM, endHM, ""); err != nil {
 		return err
 	}
 	uid := uuid.NewString()
 	var scheduleID int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO schedules (uid, doctor_id, polyclinic_id, practice_date, start_time, end_time, is_active)
-		VALUES ($1, $2, $3, $4::date, $5::time, $6::time, $7)
-		RETURNING id, booking_closed`,
-		uid, doctorID, poliID, req.PracticeDate, startHM, endHM, req.IsActive,
-	).Scan(&scheduleID, &req.BookingClosed); err != nil {
+		INSERT INTO schedules AS s (uid, doctor_id, polyclinic_id, practice_date, start_time, end_time, is_active, booking_cutoff_time, checkin_cutoff_time)
+		VALUES ($1, $2, $3, $4::date, $5::time, $6::time, $7, $8::time, $9::time)
+		RETURNING id, booking_closed, `+scheduleClosesAtMillis+`, `+checkInClosesAtMillis,
+		uid, doctorID, poliID, req.PracticeDate, startHM, endHM, req.IsActive, req.BookingCutoffTime, req.CheckInCutoffTime,
+	).Scan(&scheduleID, &req.BookingClosed, &req.BookingClosesAt, &req.CheckInClosesAt); err != nil {
 		return err
 	}
 

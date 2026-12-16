@@ -56,6 +56,25 @@ func parseTimeRange(timeRange, sessionName string) (string, string, error) {
 	return start, end, nil
 }
 
+func validateScheduleCutoffs(booking, checkIn, end string) error {
+	if booking == "" && checkIn == "" {
+		return nil
+	}
+	for _, value := range []string{booking, checkIn} {
+		if value == "24:00" {
+			continue
+		}
+		parsed, err := time.Parse("15:04", value)
+		if err != nil || parsed.Format("15:04") != value || value == "00:00" {
+			return errors.New("isi jam tutup booking dan check-in")
+		}
+	}
+	if booking > checkIn || checkIn > end {
+		return errors.New("jam tutup booking harus paling lambat saat check-in ditutup, dan check-in tidak boleh lewat jam selesai praktik")
+	}
+	return nil
+}
+
 func inferSessionName(startHM string) string {
 	if startHM >= "16:00" {
 		return "SORE"

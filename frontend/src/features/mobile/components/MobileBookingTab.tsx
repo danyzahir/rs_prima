@@ -6,7 +6,7 @@ import type {
   PolyclinicItem,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { toDisplayDate, toInputDate } from '@/features/queue/utils/patientValidation';
+import { formatJakartaTime, toDisplayDate, toInputDate } from '@/features/queue/utils/patientValidation';
 import { ChevronLeftIcon, ChevronRightIcon } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
 
@@ -31,6 +31,7 @@ interface MobileBookingTabProps {
   sessionName: SessionName;
   onChangeSessionName: (s: SessionName) => void;
   selectedTimeRange?: string;
+  bookingClosesAt?: number;
   complaint: string;
   onChangeComplaint: (c: string) => void;
   remainingQuota: number;
@@ -60,6 +61,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
   sessionName,
   onChangeSessionName,
   selectedTimeRange,
+  bookingClosesAt,
   complaint,
   onChangeComplaint,
   remainingQuota,
@@ -177,6 +179,9 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
           </div>
 
           {selectedTimeRange && <p className="text-xs font-semibold text-[#065f46]">Jam praktik {selectedTimeRange}</p>}
+          {bookingClosesAt !== undefined && (
+            <p className="text-xs text-slate-600">Booking sebelum {formatJakartaTime(bookingClosesAt)}</p>
+          )}
 
           <div>
             <div className="flex items-center justify-between mb-1.5">

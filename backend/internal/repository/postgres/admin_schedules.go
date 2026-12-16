@@ -7,23 +7,26 @@ import (
 
 // AdminScheduleDTO matches frontend MasterScheduleRecord.
 type AdminScheduleDTO struct {
-	ID              string `json:"id"`
-	DoctorInitials  string `json:"doctorInitials"`
-	DoctorName      string `json:"doctorName"`
-	Specialization  string `json:"specialization"`
-	PolyclinicName  string `json:"polyclinicName"`
-	RoomShort       string `json:"roomShort"`
-	PracticeDate    string `json:"practiceDate"`
-	SessionName     string `json:"sessionName"`
-	TimeRange       string `json:"timeRange"`
-	BookingClosesAt int64  `json:"bookingClosesAt,omitempty"`
-	BookingClosed   bool   `json:"bookingClosed,omitempty"`
-	UMUMBooked      int    `json:"umumBooked"`
-	UMUMTotal       int    `json:"umumTotal"`
-	VIPBooked       int    `json:"vipBooked"`
-	VIPTotal        int    `json:"vipTotal"`
-	IsActive        bool   `json:"isActive"`
-	RepeatWeekly    bool   `json:"repeatWeekly"`
+	ID                string `json:"id"`
+	DoctorInitials    string `json:"doctorInitials"`
+	DoctorName        string `json:"doctorName"`
+	Specialization    string `json:"specialization"`
+	PolyclinicName    string `json:"polyclinicName"`
+	RoomShort         string `json:"roomShort"`
+	PracticeDate      string `json:"practiceDate"`
+	SessionName       string `json:"sessionName"`
+	TimeRange         string `json:"timeRange"`
+	BookingClosesAt   int64  `json:"bookingClosesAt,omitempty"`
+	CheckInClosesAt   int64  `json:"checkInClosesAt,omitempty"`
+	BookingCutoffTime string `json:"bookingCutoffTime,omitempty"`
+	CheckInCutoffTime string `json:"checkInCutoffTime,omitempty"`
+	BookingClosed     bool   `json:"bookingClosed,omitempty"`
+	UMUMBooked        int    `json:"umumBooked"`
+	UMUMTotal         int    `json:"umumTotal"`
+	VIPBooked         int    `json:"vipBooked"`
+	VIPTotal          int    `json:"vipTotal"`
+	IsActive          bool   `json:"isActive"`
+	RepeatWeekly      bool   `json:"repeatWeekly"`
 }
 
 const scheduleHasBookings = `EXISTS (
@@ -35,7 +38,7 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 		SELECT s.uid, d.initials, d.full_name, d.specialization, p.name, p.room_number,
 		       TO_CHAR(s.practice_date, 'YYYY-MM-DD'),
 		       TO_CHAR(s.start_time, 'HH24:MI'), TO_CHAR(s.end_time, 'HH24:MI'),
-		       s.is_active, s.booking_closed, ` + scheduleClosesAtMillis + `,
+		       s.is_active, s.booking_closed, ` + scheduleClosesAtMillis + `, ` + checkInClosesAtMillis + `,
 		       COALESCE(qu.booked_count, 0), COALESCE(qu.total_quota, 0),
 		       COALESCE(qv.booked_count, 0), COALESCE(qv.total_quota, 0),
 		       EXISTS (
@@ -58,7 +61,8 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 		  AND (NOT s.booking_closed OR (NOT $1 AND ` + scheduleHasBookings + `))
 		  AND (NOT $1 OR (s.practice_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date
 		    AND s.is_active AND d.is_active AND p.is_active AND NOT d.is_deleted AND NOT p.is_deleted
-		    AND d.polyclinic_id = s.polyclinic_id AND s.end_time > s.start_time))
+		    AND d.polyclinic_id = s.polyclinic_id AND s.end_time > s.start_time
+		    AND ` + scheduleClosesAtJakarta + ` > s.practice_date::timestamp))
 		ORDER BY s.id DESC`
 	rows, err := r.pool.Query(ctx, query, bookableOnly)
 	if err != nil {
@@ -72,7 +76,7 @@ func (r *AdminRepository) ListSchedules(ctx context.Context, bookableOnly bool) 
 		var startHM, endHM string
 		if err := rows.Scan(
 			&item.ID, &item.DoctorInitials, &item.DoctorName, &item.Specialization, &item.PolyclinicName, &item.RoomShort,
-			&item.PracticeDate, &startHM, &endHM, &item.IsActive, &item.BookingClosed, &item.BookingClosesAt,
+			&item.PracticeDate, &startHM, &endHM, &item.IsActive, &item.BookingClosed, &item.BookingClosesAt, &item.CheckInClosesAt,
 			&item.UMUMBooked, &item.UMUMTotal, &item.VIPBooked, &item.VIPTotal, &item.RepeatWeekly,
 		); err != nil {
 			return nil, err

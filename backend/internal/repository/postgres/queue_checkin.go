@@ -44,12 +44,12 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 	var patientID *int64
 	var bookingStatus, queueStatus, existingCounter, patientType, initials, practiceStart string
 	var visitDate time.Time
-	var futureDate, pastEnd, scheduleInactive bool
+	var futureDate, cutoffPassed, scheduleInactive bool
 	err = tx.QueryRow(ctx, openDesksCTE+`
 		SELECT b.id, b.patient_id, sq.category_id, b.booking_status, q.queue_status, `+effectiveWaitingCounter+`,
 		       sq.id, s.doctor_id, s.polyclinic_id, b.patient_type, d.initials, s.practice_date,
 		       s.practice_date > (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date,
-		       s.practice_date + s.end_time <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta'),
+		       `+checkInClosesAtJakarta+` <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta'),
 		       NOT (`+practiceAvailable+`), TO_CHAR(s.start_time, 'HH24:MI')
 		FROM bookings b
 		JOIN queues q ON q.booking_id = b.id AND q.is_deleted = FALSE
@@ -61,7 +61,7 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 		WHERE b.uid = $1 AND b.is_deleted = FALSE AND ($2 = '' OR b.booking_code = $2)
 		FOR UPDATE OF b, q, s FOR SHARE OF p
 	`, bookingUID, scannedCode).Scan(&bookingID, &patientID, &categoryID, &bookingStatus, &queueStatus, &existingCounter,
-		&quotaID, &doctorID, &poliID, &patientType, &initials, &visitDate, &futureDate, &pastEnd, &scheduleInactive, &practiceStart)
+		&quotaID, &doctorID, &poliID, &patientType, &initials, &visitDate, &futureDate, &cutoffPassed, &scheduleInactive, &practiceStart)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errors.New("data booking tidak ditemukan")
@@ -93,7 +93,7 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 	if !completingIdentity && futureDate {
 		return nil, fmt.Errorf("check-in baru bisa dilakukan pada tanggal kunjungan %s", visitDate.Format("02/01/2006"))
 	}
-	if !completingIdentity && (pastEnd || scheduleInactive) {
+	if !completingIdentity && (cutoffPassed || scheduleInactive) {
 		moved, err := moveExpiredBooking(ctx, tx, bookingID, quotaID, doctorID, poliID, patientType, initials, nil)
 		if err != nil {
 			return nil, err

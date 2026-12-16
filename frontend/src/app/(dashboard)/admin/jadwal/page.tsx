@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterDoctorRecord, MasterScheduleRecord } from '@/features/admin/types/admin.types';
 import type { SessionName } from '@/features/queue/types/queue.types';
 import {
   addDaysToInputDate,
+  formatJakartaClock,
+  formatJakartaTime,
   toInputDate,
   todayInJakarta,
 } from '@/features/queue/utils/patientValidation';
@@ -16,6 +18,12 @@ const PRACTICE_HOURS: Record<SessionName, string> = {
   SIANG: '13:00 - 16:00',
   SORE: '16:30 - 20:00',
 };
+
+const DEFAULT_CUTOFFS = {
+  PAGI: { bookingCutoffTime: '11:30', checkInCutoffTime: '11:45' },
+  SIANG: { bookingCutoffTime: '15:30', checkInCutoffTime: '15:45' },
+  SORE: { bookingCutoffTime: '19:30', checkInCutoffTime: '19:45' },
+} satisfies Record<SessionName, { bookingCutoffTime: string; checkInCutoffTime: string }>;
 
 const SESSION_META: Record<SessionName, { hour: string; title: string; range: string }> = {
   PAGI: { hour: '08:00', title: 'Pagi', range: '08:00 – 12:00 WIB' },
@@ -80,6 +88,97 @@ function mondayOfWeek(isoDate: string): string {
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+const CUTOFF_HOURS = Array.from({ length: 24 }, (_, hour) => pad2(hour));
+const CUTOFF_MINUTES = Array.from({ length: 60 }, (_, minute) => pad2(minute));
+
+function CutoffTimeSelect({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [hour, minute] = value.split(':');
+  const pickerId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  const positionPicker = useCallback(() => {
+    const picker = pickerRef.current;
+    const trigger = triggerRef.current;
+    if (!picker || !trigger) return;
+
+    const bounds = trigger.getBoundingClientRect();
+    const width = Math.min(Math.max(bounds.width, 168), window.innerWidth - 16);
+    const left = Math.min(Math.max(bounds.left, 8), window.innerWidth - width - 8);
+    const roomBelow = window.innerHeight - bounds.bottom;
+    const above = roomBelow < 200 && bounds.top > roomBelow;
+    picker.style.width = `${width}px`;
+    picker.style.left = `${left}px`;
+    picker.style.top = above ? 'auto' : `${bounds.bottom + 6}px`;
+    picker.style.bottom = above ? `${window.innerHeight - bounds.top + 6}px` : 'auto';
+  }, []);
+
+  useEffect(() => {
+    function repositionOpenPicker() {
+      if (pickerRef.current?.matches(':popover-open')) positionPicker();
+    }
+    window.addEventListener('resize', repositionOpenPicker);
+    window.addEventListener('scroll', repositionOpenPicker, true);
+    return () => {
+      window.removeEventListener('resize', repositionOpenPicker);
+      window.removeEventListener('scroll', repositionOpenPicker, true);
+    };
+  }, [positionPicker]);
+
+  return (
+    <div role="group" aria-label={label} className="yc-quota-box">
+      <span className="text-[11px] font-extrabold text-slate-600">{label}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="yc-editor-input yc-cutoff-trigger"
+        aria-label={`${label}, ${value} WIB`}
+        popoverTarget={pickerId}
+        onClick={positionPicker}
+      >
+        <span>{value}</span>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+      </button>
+      <div
+        ref={pickerRef}
+        id={pickerId}
+        popover="auto"
+        className="yc-cutoff-popover"
+        onToggle={(event) => {
+          if (!event.currentTarget.matches(':popover-open')) return;
+          for (const list of event.currentTarget.querySelectorAll('select')) {
+            const selected = list.selectedOptions[0];
+            if (selected) list.scrollTop = selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.hidePopover();
+            triggerRef.current?.focus();
+          }
+        }}
+      >
+        <select aria-label={`${label} · Jam`} size={5} value={hour}
+          onChange={(event) => onChange(`${event.target.value}:${minute}`)}>
+          {CUTOFF_HOURS.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+        <select aria-label={`${label} · Menit`} size={5} value={minute}
+          onChange={(event) => onChange(`${hour}:${event.target.value}`)}>
+          {CUTOFF_MINUTES.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </div>
+    </div>
+  );
 }
 
 function buildMiniCalendarWeeks(year: number, monthIndex: number): { date: string; day: number; outside: boolean; sunday: boolean }[][] {
@@ -311,6 +410,7 @@ export default function AdminJadwalPage() {
     practiceDate: initialAnchor,
     sessionName: 'PAGI' as SessionName,
     timeRange: PRACTICE_HOURS.PAGI,
+    ...DEFAULT_CUTOFFS.PAGI,
     umumTotal: '25',
     vipTotal: '5',
   });
@@ -344,8 +444,15 @@ export default function AdminJadwalPage() {
     : !weekly && occupiedDates.has(form.practiceDate)
       ? `Dokter sudah terjadwal pada ${FULL_DATE_FMT.format(utcDate(form.practiceDate))} (${SESSION_META[form.sessionName].range}). Pilih sesi lain.`
       : null;
+  const practiceEnd = form.timeRange.match(/\d{2}:\d{2}/g)?.[1] ?? '';
+  const cutoffWarning = form.bookingCutoffTime === '00:00' || form.checkInCutoffTime === '00:00'
+    ? 'Pilih jam tutup setelah 00:00 WIB.'
+    : form.bookingCutoffTime > form.checkInCutoffTime || form.checkInCutoffTime > practiceEnd
+      ? 'Booking harus ditutup paling lambat saat check-in ditutup. Check-in tidak boleh lewat jam selesai praktik.'
+      : null;
   const warning = scheduleWarning || saveError;
-  const saveDisabled = saving || !form.doctorInitials || missingDay || Boolean(scheduleWarning);
+  const saveDisabled = saving || !form.doctorInitials || missingDay || Boolean(scheduleWarning) ||
+    !form.bookingCutoffTime || !form.checkInCutoffTime || Boolean(cutoffWarning);
 
   // Do not restore a previously selected day after switching to a session where it is occupied.
   useEffect(() => {
@@ -389,6 +496,7 @@ export default function AdminJadwalPage() {
         roomShort: doc.roomNumber || '',
         sessionName: targetSession,
         timeRange: PRACTICE_HOURS[targetSession],
+        ...DEFAULT_CUTOFFS[targetSession],
         umumTotal: sample ? String(sample.umumTotal) : '25',
         vipTotal: sample ? String(sample.vipTotal) : '5',
       }));
@@ -452,6 +560,8 @@ export default function AdminJadwalPage() {
       practiceDate: slotDate,
       sessionName: slot.sessionName,
       timeRange: slot.timeRange,
+      bookingCutoffTime: slot.bookingClosesAt === undefined ? DEFAULT_CUTOFFS[slot.sessionName].bookingCutoffTime : formatJakartaClock(slot.bookingClosesAt),
+      checkInCutoffTime: slot.checkInClosesAt === undefined ? DEFAULT_CUTOFFS[slot.sessionName].checkInCutoffTime : formatJakartaClock(slot.checkInClosesAt),
       umumTotal: String(slot.umumTotal),
       vipTotal: String(slot.vipTotal),
     });
@@ -477,6 +587,8 @@ export default function AdminJadwalPage() {
         polyclinicName: form.polyclinicName,
         sessionName: form.sessionName,
         timeRange: form.timeRange,
+        bookingCutoffTime: form.bookingCutoffTime,
+        checkInCutoffTime: form.checkInCutoffTime,
         weekStart,
         weekdays: selectedDays,
         umumTotal: Number(form.umumTotal),
@@ -495,6 +607,8 @@ export default function AdminJadwalPage() {
           roomShort: form.roomShort,
           sessionName: form.sessionName,
           timeRange: form.timeRange,
+          bookingCutoffTime: form.bookingCutoffTime,
+          checkInCutoffTime: form.checkInCutoffTime,
           umumBooked: editingSlot.umumBooked,
           umumTotal: Number(form.umumTotal),
           vipBooked: editingSlot.vipBooked,
@@ -983,6 +1097,16 @@ export default function AdminJadwalPage() {
                                   </div>
 
                                   {slot.roomShort && <span className="yc-event-room">{slot.roomShort}</span>}
+                                  {slot.isActive && slot.bookingClosesAt !== undefined && (
+                                    <span className="text-[11px] font-semibold leading-tight text-slate-600">
+                                      Booking tutup {formatJakartaTime(slot.bookingClosesAt)}
+                                    </span>
+                                  )}
+                                  {slot.isActive && slot.checkInClosesAt !== undefined && (
+                                    <span className="text-[11px] font-semibold leading-tight text-slate-600">
+                                      Check-in tutup {formatJakartaTime(slot.checkInClosesAt)}
+                                    </span>
+                                  )}
 
                                   <div className="yc-event-quotas">
                                     <span>Umum <strong>{slot.umumBooked}/{slot.umumTotal}</strong></span>
@@ -1153,7 +1277,7 @@ export default function AdminJadwalPage() {
                         return;
                       }
                     }
-                    setForm({ ...form, sessionName: ses, timeRange: PRACTICE_HOURS[ses] });
+                    setForm({ ...form, sessionName: ses, timeRange: PRACTICE_HOURS[ses], ...DEFAULT_CUTOFFS[ses] });
                   }}
                   className="yc-editor-select"
                 >
@@ -1320,6 +1444,28 @@ export default function AdminJadwalPage() {
                       {editingSlot.isActive ? 'Liburkan Tanggal Ini' : 'Aktifkan Kembali'}
                     </button>
                   </div>
+                )}
+              </div>
+            </div>
+            <div className="yc-editor-row">
+              <span className="yc-editor-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+              </span>
+              <div className="yc-editor-body">
+                <p className="yc-editor-label">Batas Waktu (WIB)</p>
+                <div className="yc-quota-pair yc-cutoff-pair">
+                  <CutoffTimeSelect label="Booking ditutup" value={form.bookingCutoffTime}
+                    onChange={(bookingCutoffTime) => setForm({ ...form, bookingCutoffTime })} />
+                  <CutoffTimeSelect label="Check-in ditutup" value={form.checkInCutoffTime}
+                    onChange={(checkInCutoffTime) => setForm({ ...form, checkInCutoffTime })} />
+                </div>
+                {cutoffWarning && (
+                  <p role="alert" className="text-xs font-semibold text-rose-700">
+                    {cutoffWarning}
+                  </p>
                 )}
               </div>
             </div>

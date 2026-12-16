@@ -493,6 +493,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
                 if (next !== sessionName) setSelectedScheduleUid(undefined);
               }}
               selectedTimeRange={selectedSchedule?.timeRange}
+              bookingClosesAt={selectedSchedule?.bookingClosesAt ?? quota.bookingClosesAt}
               complaint={complaint}
               onChangeComplaint={(value) => {
                 setComplaint(value);

@@ -42,6 +42,9 @@ func updateSchedule(ctx context.Context, tx pgx.Tx, uid string, req AdminSchedul
 	if err != nil {
 		return nil, err
 	}
+	if err := validateScheduleCutoffs(req.BookingCutoffTime, req.CheckInCutoffTime, endHM); err != nil {
+		return nil, err
+	}
 	var timeChanged, booked bool
 	if err := tx.QueryRow(ctx, `SELECT (s.practice_date, s.start_time, s.end_time) IS DISTINCT FROM ($2::date, $3::time, $4::time),
 		`+scheduleHasBookings+` FROM schedules s WHERE s.uid = $1 AND NOT s.is_deleted FOR UPDATE OF s`,
@@ -58,12 +61,15 @@ func updateSchedule(ctx context.Context, tx pgx.Tx, uid string, req AdminSchedul
 	}
 	var scheduleID int64
 	if err := tx.QueryRow(ctx, `
-		UPDATE schedules
-		SET practice_date = $1::date, start_time = $2::time, end_time = $3::time, is_active = $4, updated_at = NOW()
+		UPDATE schedules s
+		SET practice_date = $1::date, start_time = $2::time, end_time = $3::time, is_active = $4, updated_at = NOW(),
+		    booking_cutoff_time = COALESCE(NULLIF($6, '')::time, LEAST(booking_cutoff_time, $3::time)),
+		    checkin_cutoff_time = COALESCE(NULLIF($7, '')::time, LEAST(checkin_cutoff_time, $3::time))
 		WHERE uid = $5 AND is_deleted = FALSE
-		RETURNING id, booking_closed`,
-		req.PracticeDate, startHM, endHM, req.IsActive, uid,
-	).Scan(&scheduleID, &req.BookingClosed); err != nil {
+		RETURNING id, booking_closed, `+scheduleClosesAtMillis+`, `+checkInClosesAtMillis+`,
+		    TO_CHAR(booking_cutoff_time, 'HH24:MI'), TO_CHAR(checkin_cutoff_time, 'HH24:MI')`,
+		req.PracticeDate, startHM, endHM, req.IsActive, uid, req.BookingCutoffTime, req.CheckInCutoffTime,
+	).Scan(&scheduleID, &req.BookingClosed, &req.BookingClosesAt, &req.CheckInClosesAt, &req.BookingCutoffTime, &req.CheckInCutoffTime); err != nil {
 		return nil, err
 	}
 

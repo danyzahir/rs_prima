@@ -34,6 +34,9 @@ export interface MasterScheduleRecord {
   sessionName: SessionName;
   timeRange: string;
   bookingClosesAt?: number;
+  checkInClosesAt?: number;
+  bookingCutoffTime?: string;
+  checkInCutoffTime?: string;
   umumBooked: number;
   umumTotal: number;
   vipBooked: number;
@@ -48,6 +51,8 @@ export interface WeeklyPatternInput {
   polyclinicName: string;
   sessionName: SessionName;
   timeRange: string;
+  bookingCutoffTime: string;
+  checkInCutoffTime: string;
   weekStart: string;
   weekdays: number[];
   umumTotal: number;

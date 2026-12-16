@@ -39,7 +39,7 @@ export function MobileReschedulePanel({ bookingId }: { bookingId: string }) {
 
   return (
     <section aria-labelledby="reschedule-title" className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-      <h2 id="reschedule-title" className="text-sm font-bold text-amber-950">Jam praktik sudah lewat</h2>
+      <h2 id="reschedule-title" className="text-sm font-bold text-amber-950">Batas check-in sudah lewat</h2>
       {offer ? (
         <>
           <div>

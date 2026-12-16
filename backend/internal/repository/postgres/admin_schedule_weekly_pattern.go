@@ -11,16 +11,18 @@ import (
 
 // WeeklyPatternRequest configures a doctor's weekly Mon-Sat schedule for one session.
 type WeeklyPatternRequest struct {
-	DoctorInitials  string `json:"doctorInitials"`
-	PolyclinicName  string `json:"polyclinicName"`
-	SessionName     string `json:"sessionName"`
-	TimeRange       string `json:"timeRange"`
-	WeekStart       string `json:"weekStart"`
-	Weekdays        []int  `json:"weekdays"`
-	UMUMTotal       int    `json:"umumTotal"`
-	VIPTotal        int    `json:"vipTotal"`
-	RepeatWeekly    bool   `json:"repeatWeekly"`
-	ReplaceExisting bool   `json:"replaceExisting"`
+	DoctorInitials    string `json:"doctorInitials"`
+	PolyclinicName    string `json:"polyclinicName"`
+	SessionName       string `json:"sessionName"`
+	TimeRange         string `json:"timeRange"`
+	BookingCutoffTime string `json:"bookingCutoffTime"`
+	CheckInCutoffTime string `json:"checkInCutoffTime"`
+	WeekStart         string `json:"weekStart"`
+	Weekdays          []int  `json:"weekdays"`
+	UMUMTotal         int    `json:"umumTotal"`
+	VIPTotal          int    `json:"vipTotal"`
+	RepeatWeekly      bool   `json:"repeatWeekly"`
+	ReplaceExisting   bool   `json:"replaceExisting"`
 }
 
 // SaveWeeklyPattern adds selected dates, or replaces the pattern when explicitly editing it.
@@ -85,6 +87,8 @@ func (r *AdminRepository) SaveWeeklyPattern(ctx context.Context, req WeeklyPatte
 
 	base.SessionName = inferSessionName(startHM)
 	base.TimeRange = fmt.Sprintf("%s - %s WIB", startHM, endHM)
+	base.BookingCutoffTime = req.BookingCutoffTime
+	base.CheckInCutoffTime = req.CheckInCutoffTime
 	base.UMUMTotal = req.UMUMTotal
 	base.VIPTotal = req.VIPTotal
 	base.IsActive = true
@@ -173,7 +177,9 @@ func (r *AdminRepository) SaveWeeklyPattern(ctx context.Context, req WeeklyPatte
 			var overbooked int
 			if err := tx.QueryRow(ctx, `
 				WITH upcoming AS (
-					UPDATE schedules s SET booking_closed = FALSE
+					UPDATE schedules s SET booking_closed = FALSE,
+					    booking_cutoff_time = CASE WHEN $7::text = '' THEN s.booking_cutoff_time ELSE LEAST($7::text::time, s.end_time) END,
+					    checkin_cutoff_time = CASE WHEN $8::text = '' THEN s.checkin_cutoff_time ELSE LEAST($8::text::time, s.end_time) END
 					WHERE s.doctor_id = $3 AND s.start_time = $4::time AND s.practice_date > $5::date AND NOT s.is_deleted AND s.weekly_generated
 					  AND EXTRACT(ISODOW FROM s.practice_date)::int = ANY($6::int[])
 					  AND (NOT s.booking_closed OR `+scheduleHasBookings+`)
@@ -188,7 +194,7 @@ func (r *AdminRepository) SaveWeeklyPattern(ctx context.Context, req WeeklyPatte
 				RETURNING sq.booked_count, sq.total_quota
 				)
 				SELECT COUNT(*) FROM quotas WHERE booked_count > total_quota`,
-				req.UMUMTotal, req.VIPTotal, doctorID, startHM, weekEnd, selectedDays).Scan(&overbooked); err != nil {
+				req.UMUMTotal, req.VIPTotal, doctorID, startHM, weekEnd, selectedDays, req.BookingCutoffTime, req.CheckInCutoffTime).Scan(&overbooked); err != nil {
 				return nil, err
 			}
 			if overbooked > 0 {

@@ -29,8 +29,8 @@ func applyWeeklyRules(ctx context.Context, tx pgx.Tx, items []AdminScheduleDTO) 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO weekly_schedule_rules (source_schedule_id, umum_total, vip_total, pattern_date, pattern_start, pattern_end)
-		SELECT DISTINCT ON (EXTRACT(ISODOW FROM practice_date), start_time) id, $2, $3, practice_date, start_time, end_time
+		INSERT INTO weekly_schedule_rules (source_schedule_id, umum_total, vip_total, pattern_date, pattern_start, pattern_end, booking_cutoff_time, checkin_cutoff_time)
+		SELECT DISTINCT ON (EXTRACT(ISODOW FROM practice_date), start_time) id, $2, $3, practice_date, start_time, end_time, booking_cutoff_time, checkin_cutoff_time
 		FROM schedules WHERE uid = ANY($1)
 		ORDER BY EXTRACT(ISODOW FROM practice_date), start_time, practice_date, id`,
 		uids, items[0].UMUMTotal, items[0].VIPTotal,
@@ -129,7 +129,7 @@ func fillWeeklySlotsHorizon(ctx context.Context, tx pgx.Tx, today string, horizo
 		), candidates AS (
 			SELECT DISTINCT ON (s.doctor_id, day.practice_date, rule.pattern_start)
 			       s.doctor_id, s.polyclinic_id, day.practice_date, rule.pattern_start AS start_time, rule.pattern_end AS end_time,
-			       rule.umum_total, rule.vip_total
+			       rule.umum_total, rule.vip_total, rule.booking_cutoff_time, rule.checkin_cutoff_time
 			FROM weekly_schedule_rules rule
 			JOIN schedules s ON s.id=rule.source_schedule_id
 			JOIN doctors d ON d.id=s.doctor_id
@@ -157,8 +157,8 @@ func fillWeeklySlotsHorizon(ctx context.Context, tx pgx.Tx, today string, horizo
 			  )
 			ORDER BY s.doctor_id, day.practice_date, rule.pattern_start, rule.pattern_date DESC, s.id DESC
 		), inserted AS (
-			INSERT INTO schedules (uid, doctor_id, polyclinic_id, practice_date, start_time, end_time, weekly_generated)
-			SELECT gen_random_uuid()::text, doctor_id, polyclinic_id, practice_date, start_time, end_time, TRUE FROM candidates
+			INSERT INTO schedules (uid, doctor_id, polyclinic_id, practice_date, start_time, end_time, weekly_generated, booking_cutoff_time, checkin_cutoff_time)
+			SELECT gen_random_uuid()::text, doctor_id, polyclinic_id, practice_date, start_time, end_time, TRUE, booking_cutoff_time, checkin_cutoff_time FROM candidates
 			RETURNING id, doctor_id, practice_date, start_time
 		)
 		INSERT INTO schedule_quotas (uid, schedule_id, category_id, patient_type, total_quota, remaining_quota)

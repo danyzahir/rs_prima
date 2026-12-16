@@ -48,7 +48,8 @@ func TestRepeatScheduleWeek(t *testing.T) {
 		if err = pool.QueryRow(ctx, `INSERT INTO doctors(uid,user_id,initials,full_name,specialization,polyclinic_id) VALUES($1,$2,$3,'Test Doctor','Test',$4) RETURNING id`, key, userID, key[:8], poliID).Scan(&doctorID); err != nil {
 			t.Fatal(err)
 		}
-		if err = pool.QueryRow(ctx, `INSERT INTO schedules(uid,doctor_id,polyclinic_id,practice_date,start_time,end_time) VALUES($1,$2,$3,$4::date,'08:00','12:00') RETURNING id`, key, doctorID, poliID, start.AddDate(0, 0, day).Format(time.DateOnly)).Scan(&scheduleID); err != nil {
+		if err = pool.QueryRow(ctx, `INSERT INTO schedules(uid,doctor_id,polyclinic_id,practice_date,start_time,end_time,booking_cutoff_time,checkin_cutoff_time)
+			VALUES($1,$2,$3,$4::date,'08:00','12:00','11:00','11:45') RETURNING id`, key, doctorID, poliID, start.AddDate(0, 0, day).Format(time.DateOnly)).Scan(&scheduleID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = pool.Exec(ctx, `INSERT INTO schedule_quotas(uid,schedule_id,category_id,patient_type,total_quota,booked_count,remaining_quota) SELECT $1||code,$2,id,code,CASE code WHEN 'UMUM' THEN 20 ELSE 5 END,1,CASE code WHEN 'UMUM' THEN 19 ELSE 4 END FROM patient_categories WHERE code IN ('UMUM','VIP')`, key, scheduleID); err != nil {
@@ -83,6 +84,9 @@ func TestRepeatScheduleWeek(t *testing.T) {
 	for _, s := range added {
 		if s.UMUMBooked != 0 || s.VIPBooked != 0 || s.UMUMTotal != 20 || s.VIPTotal != 5 || s.TimeRange != "08:00 - 12:00 WIB" {
 			t.Fatalf("incorrect copied slot: %+v", s)
+		}
+		if s.BookingCutoffTime != "11:00" || s.CheckInCutoffTime != "11:45" {
+			t.Fatalf("copy lost cutoff times: %+v", s)
 		}
 		dates[s.PracticeDate] = true
 	}
@@ -276,15 +280,17 @@ func TestRepeatScheduleWeek(t *testing.T) {
 		}
 		// Re-saving same week with updated weekdays (drop Saturday, add Thursday) must upsert without conflict.
 		updated, err := repo.SaveWeeklyPattern(ctx, WeeklyPatternRequest{
-			DoctorInitials:  docInitials,
-			SessionName:     "PAGI",
-			TimeRange:       "08:00 - 12:00",
-			WeekStart:       "2091-01-01",
-			Weekdays:        []int{2, 3, 4, 5},
-			UMUMTotal:       30,
-			VIPTotal:        4,
-			RepeatWeekly:    true,
-			ReplaceExisting: true,
+			DoctorInitials:    docInitials,
+			SessionName:       "PAGI",
+			TimeRange:         "08:00 - 12:00",
+			BookingCutoffTime: "10:30",
+			CheckInCutoffTime: "11:45",
+			WeekStart:         "2091-01-01",
+			Weekdays:          []int{2, 3, 4, 5},
+			UMUMTotal:         30,
+			VIPTotal:          4,
+			RepeatWeekly:      true,
+			ReplaceExisting:   true,
 		})
 		if err != nil || len(updated) != 4 {
 			t.Fatalf("expected 4 upserted weekdays, got %d / %v", len(updated), err)
@@ -305,8 +311,14 @@ func TestRepeatScheduleWeek(t *testing.T) {
 		if nextWeekTue == nil || !nextWeekTue.RepeatWeekly || nextWeekTue.UMUMTotal != 30 || nextWeekTue.VIPTotal != 4 {
 			t.Fatalf("expected next week Tuesday to carry RepeatWeekly=true and updated quotas: %+v", nextWeekTue)
 		}
+		if time.UnixMilli(nextWeekTue.BookingClosesAt).In(wib).Format("15:04") != "10:30" ||
+			time.UnixMilli(nextWeekTue.CheckInClosesAt).In(wib).Format("15:04") != "11:45" {
+			t.Fatalf("weekly cutoff times were not updated: %+v", nextWeekTue)
+		}
 		oneDate := updated[0]
 		oneDate.UMUMTotal = 42
+		oneDate.BookingCutoffTime = "10:15"
+		oneDate.CheckInCutoffTime = "11:20"
 		if _, err := repo.SaveScheduleDates(ctx, oneDate.ID, oneDate, []string{oneDate.PracticeDate}); err != nil {
 			t.Fatal(err)
 		}
@@ -314,6 +326,14 @@ func TestRepeatScheduleWeek(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT r.umum_total FROM weekly_schedule_rules r
 			JOIN schedules s ON s.id = r.source_schedule_id WHERE s.uid = $1`, oneDate.ID).Scan(&patternQuota); err != nil || patternQuota != 30 {
 			t.Fatalf("single-date edit modified the weekly quota: %d / %v", patternQuota, err)
+		}
+		var writtenBooking, writtenCheckIn, patternBooking, patternCheckIn string
+		if err := pool.QueryRow(ctx, `SELECT TO_CHAR(s.booking_cutoff_time,'HH24:MI'), TO_CHAR(s.checkin_cutoff_time,'HH24:MI'),
+			TO_CHAR(r.booking_cutoff_time,'HH24:MI'), TO_CHAR(r.checkin_cutoff_time,'HH24:MI')
+			FROM schedules s JOIN weekly_schedule_rules r ON s.id=r.source_schedule_id WHERE s.uid=$1`, oneDate.ID).
+			Scan(&writtenBooking, &writtenCheckIn, &patternBooking, &patternCheckIn); err != nil ||
+			writtenBooking != "10:15" || writtenCheckIn != "11:20" || patternBooking != "10:30" || patternCheckIn != "11:45" {
+			t.Fatalf("single-date edit changed the pattern or failed to save: %s %s / %s %s: %v", writtenBooking, writtenCheckIn, patternBooking, patternCheckIn, err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO bookings(uid, booking_code, schedule_id, quota_id, registered_by_user_id, patient_type)
 			SELECT 'booked-before-pausing', 'booked-before-pausing', s.id, q.id, d.user_id, 'UMUM'

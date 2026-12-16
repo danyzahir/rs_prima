@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"rs-prima-backend/internal/config"
+	"rs-prima-backend/internal/domain"
 	"rs-prima-backend/internal/pkg/security"
 )
 
@@ -119,7 +120,14 @@ func run() error {
 			var scheduleID int64
 			err = tx.QueryRow(ctx, `SELECT id FROM schedules WHERE doctor_id=$1 AND practice_date=$2::date AND start_time=$3::time AND NOT is_deleted`, doctorID, date, d.start).Scan(&scheduleID)
 			if errors.Is(err, pgx.ErrNoRows) {
-				err = tx.QueryRow(ctx, `INSERT INTO schedules(uid,doctor_id,polyclinic_id,practice_date,start_time,end_time) VALUES($1,$2,$3,$4::date,$5::time,$6::time) RETURNING id`, uuid.NewString(), doctorID, poliID, date, d.start, d.end).Scan(&scheduleID)
+				bookingCutoff, checkInCutoff, cutoffErr := domain.DefaultScheduleCutoffs(d.end)
+				if cutoffErr != nil {
+					return cutoffErr
+				}
+				err = tx.QueryRow(ctx, `
+					INSERT INTO schedules(uid,doctor_id,polyclinic_id,practice_date,start_time,end_time,booking_cutoff_time,checkin_cutoff_time)
+					VALUES($1,$2,$3,$4::date,$5::time,$6::time,$7::time,$8::time) RETURNING id`,
+					uuid.NewString(), doctorID, poliID, date, d.start, d.end, bookingCutoff, checkInCutoff).Scan(&scheduleID)
 				if err != nil {
 					return err
 				}

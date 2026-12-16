@@ -37,7 +37,7 @@ type bookingPatient struct {
 	Name, RecordNo, NIK, BirthDate, Gender, Phone, Address string
 }
 
-var ErrBookingClosed = errors.New("sesi praktik sudah berakhir. Pilih sesi atau tanggal lain")
+var ErrBookingClosed = errors.New("batas booking sudah lewat. Pilih sesi atau tanggal lain")
 
 var ErrBookingComplaintRequired = errors.New("mohon isi keluhan medis awal Anda")
 
@@ -106,20 +106,22 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		return nil, fmt.Errorf("dokter %q tidak bertugas di poliklinik yang dipilih", doctorName)
 	}
 
-	var scheduleID, bookingClosesAt int64
+	var scheduleID, bookingClosesAt, checkInClosesAt int64
 	var practiceStart string
 	err = tx.QueryRow(ctx, `
-		SELECT s.id, TO_CHAR(s.start_time, 'HH24:MI'), `+scheduleClosesAtMillis+` FROM schedules s
+		SELECT s.id, TO_CHAR(s.start_time, 'HH24:MI'), `+scheduleClosesAtMillis+`, `+checkInClosesAtMillis+` FROM schedules s
 		WHERE s.doctor_id = $1 AND s.polyclinic_id = $2 AND s.practice_date = $3::date
 		  AND s.start_time >= $4::time AND s.start_time < $5::time
 		  AND ($7 = '' OR s.uid = $7)
 		  AND s.is_active AND NOT s.is_deleted AND NOT s.booking_closed
 		  AND s.end_time > s.start_time
-		ORDER BY s.practice_date + s.end_time <= (statement_timestamp() AT TIME ZONE 'Asia/Jakarta'),
+		  AND `+scheduleClosesAtJakarta+` > s.practice_date::timestamp
+		ORDER BY `+scheduleClosesAtJakarta+` <= (statement_timestamp() AT TIME ZONE 'Asia/Jakarta'),
 		  NOT EXISTS (SELECT 1 FROM schedule_quotas sq WHERE sq.schedule_id = s.id AND sq.patient_type = $6
 		    AND sq.is_active AND NOT sq.is_deleted AND sq.remaining_quota > 0 AND sq.booked_count < sq.total_quota),
 		  s.start_time, s.id
-		LIMIT 1 FOR UPDATE OF s`, doctorID, poliID, visitDate, sessionStart, sessionEnd, patientType, input.ScheduleUID).Scan(&scheduleID, &practiceStart, &bookingClosesAt)
+		LIMIT 1 FOR UPDATE OF s`, doctorID, poliID, visitDate, sessionStart, sessionEnd, patientType, input.ScheduleUID).
+		Scan(&scheduleID, &practiceStart, &bookingClosesAt, &checkInClosesAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if input.ScheduleUID != "" {
 			return nil, ErrBookingScheduleChanged
@@ -241,7 +243,7 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		DoctorName:      doctorName,
 		VisitDate:       visitDate,
 		PracticeStart:   practiceStart,
-		CheckInClosesAt: bookingClosesAt,
+		CheckInClosesAt: checkInClosesAt,
 		SessionName:     input.SessionName,
 		Complaint:       complaint,
 		BookingStatus:   "BOOKED",

@@ -88,7 +88,7 @@ func (r *QueueRepository) listBookings(ctx context.Context, user *domain.Authent
 		       d.initials, d.full_name,
 		       TO_CHAR(s.practice_date, 'YYYY-MM-DD'),
 		       TO_CHAR(s.start_time, 'HH24:MI'),
-		       ` + scheduleClosesAtMillis + `,
+		       ` + checkInClosesAtMillis + `,
 		       CASE WHEN $1 AND NOT $2 THEN '' ELSE COALESCE(b.complaint, '') END,
 		       b.booking_status, CASE WHEN $1 AND NOT $2 THEN NULL ELSE b.cancellation_reason END,
 		       q.queue_status, b.booked_at, b.rescheduled_at, q.checked_in_at, q.call_count, q.called_at, q.called_by_officer,

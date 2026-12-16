@@ -190,7 +190,7 @@ export function MobileJadwalView({
                           onClick={() => poli && onBookSchedule(poli.id, sch)}
                           className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#065f46] px-3 text-xs font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
                         >
-                          {bookingClosed ? 'Sesi berakhir' : 'Booking'}
+                          {bookingClosed ? 'Booking ditutup' : 'Booking'}
                           {!bookingClosed && <ChevronRightIcon className="h-3.5 w-3.5" />}
                         </button>
                       </div>

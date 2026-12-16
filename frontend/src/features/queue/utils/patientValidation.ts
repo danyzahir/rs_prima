@@ -6,7 +6,21 @@ export function isCheckInExpired(booking: { checkInClosesAt?: number }): boolean
   return booking.checkInClosesAt !== undefined && Date.now() >= booking.checkInClosesAt;
 }
 
-export const BOOKING_CLOSED_MESSAGE = 'Sesi praktik sudah berakhir. Pilih sesi atau tanggal lain.';
+export const BOOKING_CLOSED_MESSAGE = 'Batas booking sudah lewat. Pilih sesi atau tanggal lain.';
+
+const timeInJakarta = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+export function formatJakartaClock(timestamp: number): string {
+  return timeInJakarta.format(timestamp);
+}
+
+export function formatJakartaTime(timestamp: number): string {
+  return `${formatJakartaClock(timestamp)} WIB`;
+}
 
 export function isBookingClosed(closesAt?: number): boolean {
   return closesAt !== undefined && Date.now() >= closesAt;

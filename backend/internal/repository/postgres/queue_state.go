@@ -35,7 +35,10 @@ type QueueScheduleQuotaDTO struct {
 	BookingClosesAt int64  `json:"bookingClosesAt"`
 }
 
-const scheduleClosesAtMillis = `(EXTRACT(EPOCH FROM ((s.practice_date + s.end_time) AT TIME ZONE 'Asia/Jakarta')) * 1000)::bigint`
+const scheduleClosesAtJakarta = `(s.practice_date + s.booking_cutoff_time)`
+const checkInClosesAtJakarta = `(s.practice_date + s.checkin_cutoff_time)`
+const scheduleClosesAtMillis = `(EXTRACT(EPOCH FROM (` + scheduleClosesAtJakarta + ` AT TIME ZONE 'Asia/Jakarta')) * 1000)::bigint`
+const checkInClosesAtMillis = `(EXTRACT(EPOCH FROM (` + checkInClosesAtJakarta + ` AT TIME ZONE 'Asia/Jakarta')) * 1000)::bigint`
 
 type QueueStateDTO struct {
 	Polyclinics     []QueuePolyclinicDTO    `json:"polyclinics"`
@@ -109,6 +112,7 @@ func (r *QueueRepository) GetState(ctx context.Context, user *domain.Authenticat
 		WHERE sq.is_deleted = FALSE AND sq.is_active = TRUE
 		  AND s.practice_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date
 		  AND s.end_time > s.start_time
+		  AND ` + scheduleClosesAtJakarta + ` > s.practice_date::timestamp
 		ORDER BY s.start_time, s.id`
 	qRows, err := r.pool.Query(ctx, qQuery)
 	if err != nil {
