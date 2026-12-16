@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // UserRole represents system user roles aligned with users.role and frontend UserRoleSchema.
 type UserRole string
@@ -59,4 +62,11 @@ type User struct {
 	IsDeleted       bool            `json:"is_deleted"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+// UserRepository defines persistence operations for users.
+type UserRepository interface {
+	FindByIdentifier(ctx context.Context, identifier string) (*User, error)
+	FindByUID(ctx context.Context, uid string) (*User, error)
+	Create(ctx context.Context, user *User) error
 }

@@ -47,46 +47,11 @@ type RegisterRequest struct {
 	Role      UserRole `json:"role"`
 }
 
-// TokenPair holds signed JWT access and refresh tokens.
-type TokenPair struct {
-	AccessToken  string `json:"accessToken"`
-	RefreshToken string `json:"refreshToken"`
-}
-
 // AuthResult is returned by Login and Register usecases.
 type AuthResult struct {
 	User         AuthenticatedUser `json:"user"`
 	RedirectPath string            `json:"redirectPath"`
 	Tokens       TokenPair         `json:"tokens"`
-}
-
-// TokenClaims represents verified JWT claims extracted by TokenService.
-type TokenClaims struct {
-	UserUID     string
-	Username    string
-	Role        UserRole
-	TokenType   string
-	AuthVersion int64
-}
-
-// UserRepository defines persistence operations for users.
-type UserRepository interface {
-	FindByIdentifier(ctx context.Context, identifier string) (*User, error)
-	FindByUID(ctx context.Context, uid string) (*User, error)
-	Create(ctx context.Context, user *User) error
-}
-
-// PasswordHasher abstracts password hashing and constant-time verification.
-type PasswordHasher interface {
-	Hash(password string) (string, error)
-	Verify(password, hash string) bool
-}
-
-// TokenService abstracts JWT creation and validation.
-type TokenService interface {
-	GeneratePair(user *User) (TokenPair, error)
-	VerifyAccessToken(tokenStr string) (*TokenClaims, error)
-	VerifyRefreshToken(tokenStr string) (*TokenClaims, error)
 }
 
 // AuthUsecase defines authentication application workflows.

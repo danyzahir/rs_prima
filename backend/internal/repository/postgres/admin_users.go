@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"rs-prima-backend/internal/domain"
@@ -190,65 +189,6 @@ func (u AdminUserDTO) accessSubtitle() string {
 		return "Akses Poli: " + u.PolyclinicName
 	}
 	return roleSubtitle(u.Role)
-}
-
-func (r *AdminRepository) UpdateOwnProfile(ctx context.Context, user *domain.AuthenticatedUser, fullName, email, password string, identity *domain.PatientIdentity) error {
-	var hash *string
-	if password != "" {
-		value, err := r.hasher.Hash(password)
-		if err != nil {
-			return err
-		}
-		hash = &value
-	}
-	if identity == nil {
-		return r.pool.QueryRow(ctx, `
-			UPDATE users SET full_name = $1, email = NULLIF($2, ''), password = COALESCE($3, password), updated_at = NOW(),
-			                 auth_version = auth_version + CASE WHEN $3 IS NULL THEN 0 ELSE 1 END
-			WHERE uid = $4 AND is_active = TRUE AND is_deleted = FALSE
-			RETURNING full_name, email, auth_version`, fullName, email, hash, user.UID).Scan(&user.FullName, &user.Email, &user.AuthVersion)
-	}
-	err := r.pool.QueryRow(ctx, `
-		UPDATE users SET full_name = $1, email = NULLIF($2, ''), password = COALESCE($3, password), updated_at = NOW(),
-		                 auth_version = auth_version + CASE WHEN $3 IS NULL THEN 0 ELSE 1 END,
-		                 patient_nik = $5, patient_birth_date = $6::text::date, patient_gender = $7, patient_phone = $8, patient_address = $9
-		WHERE uid = $4 AND is_active = TRUE AND is_deleted = FALSE
-		RETURNING full_name, email, auth_version`, fullName, email, hash, user.UID,
-		identity.NIK, identity.BirthDate, identity.Gender, identity.Phone, identity.Address).Scan(&user.FullName, &user.Email, &user.AuthVersion)
-	if err == nil {
-		user.PatientIdentity = identity
-	}
-	return err
-}
-
-var ErrLastActiveAdmin = errors.New("admin aktif terakhir harus tetap aktif dengan peran Admin")
-
-func (r *AdminRepository) HasActiveAdmin(ctx context.Context) (bool, error) {
-	var exists bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE role = 'ADMIN' AND is_active AND NOT is_deleted)`).Scan(&exists)
-	return exists, err
-}
-
-func protectLastActiveAdmin(ctx context.Context, tx pgx.Tx, uid string, remainsAdmin bool) error {
-	// Serialize status and role changes so two requests cannot remove the last two admins together.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(237711, 1)`); err != nil {
-		return err
-	}
-	if remainsAdmin {
-		return nil
-	}
-	var lastAdmin bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM users u WHERE u.uid = $1 AND u.role = 'ADMIN' AND u.is_active AND NOT u.is_deleted
-		AND NOT EXISTS (SELECT 1 FROM users other WHERE other.id <> u.id AND other.role = 'ADMIN'
-			AND other.is_active AND NOT other.is_deleted)
-	)`, uid).Scan(&lastAdmin); err != nil {
-		return err
-	}
-	if lastAdmin {
-		return ErrLastActiveAdmin
-	}
-	return nil
 }
 
 func (r *AdminRepository) ToggleUserStatus(ctx context.Context, uid string) (bool, string, error) {

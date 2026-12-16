@@ -26,6 +26,7 @@ type QueueRescheduleOffer struct {
 }
 
 var ErrRescheduleUnavailable = errors.New("jadwal ini tidak bisa dipakai untuk check-in dan belum ada jadwal berikutnya dengan kuota tersedia")
+
 var ErrRescheduleOfferChanged = errors.New("jadwal yang ditawarkan berubah atau kuotanya habis. Cek jadwal berikutnya lagi")
 
 type rescheduleQuerier interface {
@@ -49,19 +50,6 @@ func lockBookingDoctor(ctx context.Context, tx pgx.Tx, bookingUID, ownerUID stri
 		return ErrQueueStatus
 	}
 	return err
-}
-
-func practiceSessionBounds(session string) (start, end string) {
-	switch session {
-	case "PAGI":
-		return "00:00", "12:00"
-	case "SIANG":
-		return "12:00", "16:00"
-	case "SORE":
-		return "16:00", "24:00"
-	default:
-		return "", ""
-	}
 }
 
 func findExpiredPatientBooking(ctx context.Context, db rescheduleQuerier, bookingUID, ownerUID string, lock bool) (expiredPatientBooking, error) {
@@ -121,57 +109,6 @@ func (r *QueueRepository) ConfirmPatientReschedule(ctx context.Context, bookingU
 		return nil, err
 	}
 	return moved, nil
-}
-
-func reserveBookingQuota(ctx context.Context, tx pgx.Tx, scheduleID int64, patientType string) (id int64, categoryID int64, err error) {
-	err = tx.QueryRow(ctx, `
-		UPDATE schedule_quotas
-		SET booked_count = booked_count + 1,
-		    remaining_quota = total_quota - booked_count - 1, updated_at = NOW()
-		WHERE schedule_id = $1 AND patient_type = $2 AND is_active AND NOT is_deleted
-		  AND remaining_quota > 0 AND booked_count < total_quota
-		RETURNING id, category_id`, scheduleID, patientType).Scan(&id, &categoryID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = ErrQuotaFull
-	}
-	return id, categoryID, err
-}
-
-// The doctor lock serializes number allocation across all slots of the session.
-func nextSessionQueueNumber(ctx context.Context, tx pgx.Tx, doctorID int64, visitDate, start, end, patientType string) (int, error) {
-	startNumber := 1
-	if patientType == "UMUM" {
-		if err := tx.QueryRow(ctx, `
-			SELECT 1 + COALESCE(SUM(sq.total_quota), 0)
-			FROM schedules s JOIN schedule_quotas sq ON sq.schedule_id = s.id
-			WHERE s.doctor_id = $1 AND s.practice_date = $2::date AND s.start_time >= $3::time AND s.start_time < $4::time
-			  AND NOT s.is_deleted AND s.is_active AND NOT s.booking_closed
-			  AND sq.patient_type = 'VIP' AND NOT sq.is_deleted AND sq.is_active
-		`, doctorID, visitDate, start, end).Scan(&startNumber); err != nil {
-			return 0, err
-		}
-	}
-	rows, err := tx.Query(ctx, `
-		SELECT q.queue_number FROM schedules s
-		JOIN queues q ON q.schedule_id = s.id JOIN bookings b ON b.id = q.booking_id
-		WHERE s.doctor_id = $1 AND s.practice_date = $2::date AND s.start_time >= $3::time AND s.start_time < $4::time
-		  AND NOT q.is_deleted AND NOT b.is_deleted AND b.booking_status <> 'CANCELLED' AND q.queue_number >= $5
-	`, doctorID, visitDate, start, end, startNumber)
-	if err != nil {
-		return 0, err
-	}
-	used, err := pgx.CollectRows(rows, pgx.RowTo[int])
-	if err != nil {
-		return 0, err
-	}
-	numbers := make(map[int]bool, len(used))
-	for _, number := range used {
-		numbers[number] = true
-	}
-	for numbers[startNumber] {
-		startNumber++
-	}
-	return startNumber, nil
 }
 
 type rescheduleSlot struct {
