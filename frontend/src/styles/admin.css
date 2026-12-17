@@ -57,6 +57,8 @@
   --yc-teal-tint: #ecfdf5;
   --yc-gradient: linear-gradient(135deg, #065f46 0%, #0d9488 58%, #10b981 100%);
   --yc-action-gradient: linear-gradient(135deg, #065f46, #0f766e);
+  --yc-time-axis-width: 70px;
+  container: practice-schedule / inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -203,7 +205,7 @@
 .yc-board {
   position: relative;
   display: grid;
-  grid-template-columns: 288px minmax(0, 1fr);
+  grid-template-columns: clamp(238px, 18%, 260px) minmax(0, 1fr);
   border: 2px solid var(--yc-border);
   border-radius: 20px;
   background: #ffffff;
@@ -214,8 +216,9 @@
 .yc-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 20px 18px;
+  min-width: 0;
+  gap: 16px;
+  padding: 18px 15px;
   border-right: 2px solid var(--yc-border-soft);
   background: #ffffff;
 }
@@ -224,12 +227,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .yc-side-title {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--yc-ink);
   letter-spacing: -0.02em;
@@ -254,15 +257,17 @@
   transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.yc-circle-btn[data-primary="true"] {
-  border-color: var(--yc-teal-dark);
-  background: var(--yc-gradient);
-  color: #ffffff;
-}
+@media (hover: hover) {
+  .yc-circle-btn:hover {
+    border-color: var(--yc-teal-main);
+    transform: translateY(-1px);
+  }
 
-.yc-circle-btn:hover {
-  border-color: var(--yc-teal-main);
-  transform: translateY(-1px);
+  .yc-circle-navs .yc-circle-btn:hover {
+    border-color: var(--yc-teal-dark);
+    background: var(--yc-gradient);
+    color: #ffffff;
+  }
 }
 
 .yc-mini-month-label {
@@ -299,7 +304,7 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: center;
-  padding: 3px 0;
+  padding: 2px 0;
   border-radius: 9px;
   transition: background-color 0.15s ease;
 }
@@ -313,8 +318,8 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: min(30px, 100%);
+  height: 30px;
   margin: 0 auto;
   padding-bottom: 3px;
   border-radius: 7px;
@@ -410,9 +415,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 7px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 8px;
   border-radius: 13px;
   border: 1.8px solid transparent;
   background: #f8fafc;
@@ -434,8 +439,8 @@
 .yc-doc-avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 38px;
-  height: 38px;
+  flex: 0 0 32px;
+  height: 32px;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -530,7 +535,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 14px 18px;
   border-bottom: 2px solid var(--yc-border-soft);
 }
 
@@ -637,14 +642,14 @@
 }
 
 .yc-time-grid {
-  min-width: 720px;
+  min-width: 770px;
   display: flex;
   flex-direction: column;
 }
 
 .yc-grid-head {
   display: grid;
-  grid-template-columns: 78px repeat(6, minmax(0, 1fr));
+  grid-template-columns: var(--yc-time-axis-width) repeat(6, minmax(0, 1fr));
   border-bottom: 2px solid var(--yc-border-soft);
   background: #f8fafc;
 }
@@ -653,7 +658,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 13px 6px;
+  padding: 11px 5px;
   border-right: 1.5px solid var(--yc-border-soft);
   font-size: 11.5px;
   font-weight: 800;
@@ -665,7 +670,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 13px 8px;
+  padding: 11px 7px;
   border-right: 1.5px solid var(--yc-border-soft);
   font-size: 12px;
   font-weight: 800;
@@ -703,7 +708,7 @@
 .yc-session-row {
   position: relative;
   display: grid;
-  grid-template-columns: 78px repeat(6, minmax(0, 1fr));
+  grid-template-columns: var(--yc-time-axis-width) repeat(6, minmax(0, 1fr));
   border-bottom: 1.5px solid var(--yc-border-soft);
   min-height: 138px;
 }
@@ -740,7 +745,7 @@
 /* Diagonal Hatched Break Row matching Reference Photo */
 .yc-break-row {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: var(--yc-time-axis-width) minmax(0, 1fr);
   height: 36px;
   border-bottom: 1.5px solid var(--yc-border-soft);
 }
@@ -778,8 +783,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 8px;
+  gap: 6px;
+  padding: 7px 6px;
   border-right: 1.5px solid var(--yc-border-soft);
   background: #ffffff;
   transition: background-color 0.14s ease;
@@ -849,9 +854,9 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: 9px;
   border: 1px solid #cbd5e1;
   background: #fff;
@@ -918,11 +923,23 @@
   overflow-wrap: anywhere;
 }
 
+.yc-event-deadline {
+  color: var(--yc-ink-sub);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.yc-event-deadline > span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .yc-event-quotas {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 2px 6px;
   margin-top: 1px;
   padding-top: 5px;
   border-top: 1px solid #e2e8f0;
@@ -1330,7 +1347,7 @@
   cursor: not-allowed;
 }
 
-@media (max-width: 1120px) {
+@container practice-schedule (width < 1020px) {
   .yc-board {
     grid-template-columns: 1fr;
   }

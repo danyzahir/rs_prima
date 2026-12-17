@@ -17,6 +17,12 @@ interface NavItem {
   icon: React.ReactNode;
 }
 
+const sidebarHover = 'hover:bg-slate-100 hover:text-slate-900';
+const sidebarActiveBackground = 'bg-[linear-gradient(135deg,#065f46_0%,#0d9488_58%,#10b981_100%)]';
+const sidebarText = 'text-[13px]';
+const sidebarIdleText = 'font-medium text-slate-700';
+const sidebarActive = `${sidebarActiveBackground} font-semibold text-white shadow-[0_3px_10px_rgba(13,148,136,0.22)]`;
+
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   '/loket/booking': {
     title: 'Booking Rawat Jalan',
@@ -59,7 +65,7 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Kelola unit poliklinik spesialis rawat jalan, kode poli, dan nomor ruangan periksa',
   },
   '/admin/jadwal': {
-    title: 'Master Data Jadwal & Kuota',
+    title: 'Jadwal & Kuota',
     subtitle: 'Atur sesi praktik dokter & pecahan kuota UMUM / VIP (schedules & schedule_quotas)',
   },
   '/admin/pasien': {
@@ -109,6 +115,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
   } = useToast();
   const [notifTab, setNotifTab] = useState<'inbox' | 'general'>('inbox');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [masterDataOpen, setMasterDataOpen] = useState(true);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -223,8 +230,7 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
     },
   ];
 
-  const adminItems: NavItem[] = [
-    {
+  const adminDashboardItem: NavItem = {
       href: '/admin/dashboard',
       label: 'Dashboard',
       icon: (
@@ -235,7 +241,9 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
           <rect x="3" y="16" width="7" height="5" rx="1.5" />
         </svg>
       ),
-    },
+  };
+
+  const masterDataItems: NavItem[] = [
     {
       href: '/admin/dokter',
       label: 'Data Dokter',
@@ -263,18 +271,6 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
       ),
     },
     {
-      href: '/admin/jadwal',
-      label: 'Jadwal & Kuota',
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="18" rx="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-      ),
-    },
-    {
       href: '/admin/pasien',
       label: 'Data Pasien',
       icon: (
@@ -298,43 +294,54 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
     },
   ];
 
-  function renderNavGroup(_title: string, items: NavItem[]) {
+  const adminScheduleItem: NavItem = {
+    href: '/admin/jadwal',
+    label: 'Jadwal & Kuota',
+    icon: (
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <line x1="16" y1="2" x2="16" y2="6" />
+        <line x1="8" y1="2" x2="8" y2="6" />
+        <line x1="3" y1="10" x2="21" y2="10" />
+      </svg>
+    ),
+  };
+
+  const masterDataActive = isAdmin && masterDataItems.some((item) => item.href === pathname);
+  useEffect(() => {
+    if (masterDataActive) setMasterDataOpen(true);
+  }, [masterDataActive, pathname]);
+
+  function renderNavItem(item: NavItem) {
+    const active = pathname === item.href;
     return (
-      <div className="mt-2">
-        <div className="flex flex-col gap-1">
-          {items.map((item) => {
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex h-10 items-center justify-between rounded-[10px] px-3 text-[13px] no-underline transition-colors ${
-                  active
-                    ? 'bg-[linear-gradient(135deg,#065f46_0%,#0d9488_58%,#10b981_100%)] font-semibold text-white shadow-[0_3px_10px_rgba(13,148,136,0.22)]'
-                    : 'font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <span className="inline-flex items-center opacity-90">{item.icon}</span>
-                  <span>{item.label}</span>
-                </span>
-                {typeof item.badgeCount === 'number' && (
-                  <span
-                    className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white ${
-                      active
-                        ? 'border border-white/35 bg-white/20'
-                        : 'bg-[linear-gradient(135deg,#065f46_0%,#0d9488_58%,#10b981_100%)]'
-                    }`}
-                  >
-                    {item.badgeCount}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+      <Link
+        key={item.href}
+        href={item.href}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => setMobileMenuOpen(false)}
+        className={`flex h-10 items-center justify-between rounded-[10px] px-3 no-underline transition-colors ${sidebarText} ${
+          active
+            ? sidebarActive
+            : `${sidebarIdleText} ${sidebarHover}`
+        }`}
+      >
+        <span className="inline-flex items-center gap-2.5">
+          <span className="inline-flex items-center opacity-90">{item.icon}</span>
+          <span>{item.label}</span>
+        </span>
+        {typeof item.badgeCount === 'number' && (
+          <span
+            className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white ${
+              active
+                ? 'border border-white/35 bg-white/20'
+                : 'bg-[linear-gradient(135deg,#065f46_0%,#0d9488_58%,#10b981_100%)]'
+            }`}
+          >
+            {item.badgeCount}
+          </span>
+        )}
+      </Link>
     );
   }
 
@@ -418,10 +425,44 @@ export const DashboardShell: React.FC<{ children: React.ReactNode; session: Auth
           </div>
 
           <nav aria-label="Menu Dashboard RS Prima">
-            {isAdmin && renderNavGroup('MASTER DATA', adminItems)}
-            {isPerawat && renderNavGroup('ANTREAN & SPEAKER', antreanItems)}
-            {isDoctor && renderNavGroup('ANTREAN', antreanItems.filter((item) => item.href === '/antrean/tv'))}
-            {session.role === 'PETUGAS_LOKET' && renderNavGroup('LOKET PENDAFTARAN', loketItems)}
+            <div className="mt-2 flex flex-col gap-1">
+              {isAdmin && (
+                <>
+                  {renderNavItem(adminDashboardItem)}
+                  <button
+                    type="button"
+                    aria-controls="admin-master-data-nav"
+                    aria-expanded={masterDataOpen}
+                    onClick={() => setMasterDataOpen((open) => !open)}
+                    className={`group relative isolate flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-left transition-colors hover:text-white focus-visible:text-white ${sidebarText} ${
+                      masterDataActive ? sidebarActive : sidebarIdleText
+                    }`}
+                  >
+                    {!masterDataActive && (
+                      <span aria-hidden="true" className={`pointer-events-none absolute inset-0 -z-10 rounded-[inherit] opacity-0 motion-safe:transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 ${sidebarActiveBackground}`} />
+                    )}
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <ellipse cx="12" cy="5" rx="8" ry="3" />
+                      <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+                    </svg>
+                    <span>Master Data</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                      className={`ml-auto shrink-0 motion-safe:transition-transform ${masterDataOpen ? '' : '-rotate-90'}`}>
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <div id="admin-master-data-nav" hidden={!masterDataOpen}>
+                    <div className="ml-[19px] flex flex-col gap-1 border-l border-slate-200 pl-2">
+                      {masterDataItems.map(renderNavItem)}
+                    </div>
+                  </div>
+                  {renderNavItem(adminScheduleItem)}
+                </>
+              )}
+              {isPerawat && antreanItems.map(renderNavItem)}
+              {isDoctor && antreanItems.filter((item) => item.href === '/antrean/tv').map(renderNavItem)}
+              {session.role === 'PETUGAS_LOKET' && loketItems.map(renderNavItem)}
+            </div>
           </nav>
         </div>
       </aside>

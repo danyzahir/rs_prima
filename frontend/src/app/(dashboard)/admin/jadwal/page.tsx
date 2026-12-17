@@ -643,7 +643,6 @@ export default function AdminJadwalPage() {
   const headerMonthTitle = `${MONTHS_ID[headerDate.getUTCMonth()]} ${headerDate.getUTCFullYear()}`;
   const visibleSessions: SessionName[] =
     sessionFilter === 'ALL' ? ['PAGI', 'SIANG', 'SORE'] : [sessionFilter];
-
   return (
     <div className="yc-schedule-root">
       <div className="yc-toolbar-shell">
@@ -795,7 +794,6 @@ export default function AdminJadwalPage() {
               <button
                 type="button"
                 className="yc-circle-btn"
-                data-primary="true"
                 aria-label="Bulan sebelumnya"
                 onClick={() => shiftMiniMonth(-1)}
               >
@@ -1098,13 +1096,13 @@ export default function AdminJadwalPage() {
 
                                   {slot.roomShort && <span className="yc-event-room">{slot.roomShort}</span>}
                                   {slot.isActive && slot.bookingClosesAt !== undefined && (
-                                    <span className="text-[11px] font-semibold leading-tight text-slate-600">
-                                      Booking tutup {formatJakartaTime(slot.bookingClosesAt)}
+                                    <span className="yc-event-deadline">
+                                      Booking tutup <span>{formatJakartaTime(slot.bookingClosesAt)}</span>
                                     </span>
                                   )}
                                   {slot.isActive && slot.checkInClosesAt !== undefined && (
-                                    <span className="text-[11px] font-semibold leading-tight text-slate-600">
-                                      Check-in tutup {formatJakartaTime(slot.checkInClosesAt)}
+                                    <span className="yc-event-deadline">
+                                      Check-in tutup <span>{formatJakartaTime(slot.checkInClosesAt)}</span>
                                     </span>
                                   )}
 

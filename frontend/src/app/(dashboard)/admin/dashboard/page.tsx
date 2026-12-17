@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Card, StatusBadge } from '@/components/ui';
 import { useAdminStore } from '@/features/admin/store/AdminContext';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
-import { toInputDate } from '@/features/queue/utils/patientValidation';
+import { todayInJakarta, toInputDate } from '@/features/queue/utils/patientValidation';
 import { usePageSearchListener } from '@/lib/usePageSearch';
 
 const MONTH_NAMES = [
@@ -14,13 +14,20 @@ const MONTH_NAMES = [
 ];
 const DAY_NAMES = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
 const SUMMARY_LINK_CLASS = 'block rounded-[14px] border-[1.5px] border-slate-200 bg-white p-4 no-underline transition hover:border-teal-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700';
+const QUOTA_PERCENT_FORMAT = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+const POLI_CHART_SERIES = {
+  schedules: ['Dokter Aktif', 'Sesi Jadwal'],
+  visits: ['Check-In', 'Masuk Poli'],
+} as const;
 
 export default function AdminDashboardPage() {
   const { doctors, polyclinics, schedules, patients, users } = useAdminStore();
-  const { bookings } = useQueueStore();
+  const { bookings, quotaTotals: quotaSummary } = useQueueStore();
   const [calCursor, setCalCursor] = useState(() => new Date());
   const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState('');
+  const [poliChartMode, setPoliChartMode] = useState<keyof typeof POLI_CHART_SERIES>('schedules');
+  const today = todayInJakarta();
 
   usePageSearchListener(useCallback((q) => setSearch(q), []));
 
@@ -52,17 +59,22 @@ export default function AdminDashboardPage() {
     let umumBooked = 0;
     let vipTotal = 0;
     let vipBooked = 0;
-    for (const s of activeSchedules) {
-      umumTotal += s.umumTotal;
-      umumBooked += s.umumBooked;
-      vipTotal += s.vipTotal;
-      vipBooked += s.vipBooked;
+    let remaining = 0;
+    for (const quota of quotaSummary) {
+      if (quota.patientType === 'UMUM') {
+        umumTotal += quota.totalQuota;
+        umumBooked += quota.bookedCount;
+      } else {
+        vipTotal += quota.totalQuota;
+        vipBooked += quota.bookedCount;
+      }
+      remaining += quota.remainingQuota;
     }
     const grandTotal = umumTotal + vipTotal;
     const grandBooked = umumBooked + vipBooked;
-    const pct = grandTotal > 0 ? Math.round((grandBooked / grandTotal) * 100) : 0;
-    return { umumTotal, umumBooked, vipTotal, vipBooked, grandTotal, grandBooked, pct };
-  }, [activeSchedules]);
+    const pct = grandTotal > 0 ? (grandBooked / grandTotal) * 100 : 0;
+    return { umumTotal, umumBooked, vipTotal, vipBooked, grandTotal, remaining, pct };
+  }, [quotaSummary]);
 
   const sessionTrend = useMemo(() => {
     const sessions = [
@@ -103,17 +115,25 @@ export default function AdminDashboardPage() {
   }, [patients, activeBookings]);
 
   const poliChartBars = useMemo(() => {
-    return activePolis.slice(0, 5).map((poli) => {
-      const docCount = doctors.filter((d) => d.polyclinicName === poli.name && d.isActive).length;
-      const schCount = schedules.filter((s) => s.polyclinicName === poli.name && s.isActive).length;
+    return activePolis.map((poli) => {
+      const visits = activeBookings.filter((b) => b.polyclinicId === poli.id && toInputDate(b.visitDate) === today);
+      const values = poliChartMode === 'visits'
+        ? [
+            visits.filter((b) => b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED' || b.queueStatus === 'DONE').length,
+            visits.filter((b) => b.queueStatus === 'DONE').length,
+          ]
+        : [
+            activeDoctors.filter((d) => d.polyclinicName === poli.name).length,
+            schedules.filter((s) => s.polyclinicName === poli.name && s.isActive).length,
+          ];
       return {
+        id: poli.id,
         label: poli.code || poli.name.slice(0, 8),
         fullName: poli.name,
-        docCount,
-        schCount,
+        values,
       };
     });
-  }, [activePolis, doctors, schedules]);
+  }, [activePolis, activeDoctors, schedules, activeBookings, poliChartMode, today]);
 
   const scheduledDates = useMemo(
     () => new Set(schedules.filter((s) => s.isActive).map((s) => toInputDate(s.practiceDate))),
@@ -139,10 +159,14 @@ export default function AdminDashboardPage() {
     return cells;
   }, [calCursor, mounted]);
 
-  const maxBarVal = Math.max(1, ...poliChartBars.map((b) => Math.max(b.docCount, b.schCount)));
+  const maxBarVal = Math.max(1, ...poliChartBars.flatMap((b) => b.values));
+  const poliChartSeries = POLI_CHART_SERIES[poliChartMode];
   const ringRadius = 38;
   const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - quotaTotals.pct / 100);
+  const quotaRingLength = ringCircumference * Math.min(1, quotaTotals.pct / 100);
+  const quotaPercentLabel = quotaTotals.pct > 0 && quotaTotals.pct < 0.01
+    ? '<0,01%'
+    : `${QUOTA_PERCENT_FORMAT.format(quotaTotals.pct)}%`;
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_310px]">
@@ -350,22 +374,23 @@ export default function AdminDashboardPage() {
             </div>
             <div className="flex flex-wrap items-center gap-6">
               <div className="relative h-24 w-24 shrink-0">
-                <svg viewBox="0 0 96 96" className="h-full w-full -rotate-90">
+                <svg viewBox="0 0 96 96" className="h-full w-full -rotate-90" aria-hidden="true">
                   <circle cx="48" cy="48" r={ringRadius} fill="none" stroke="#e2e8f0" strokeWidth="10" />
-                  <circle
-                    cx="48"
-                    cy="48"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#0d9488"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringOffset}
-                  />
+                  {quotaRingLength > 0 && (
+                    <circle
+                      cx="48"
+                      cy="48"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="#0d9488"
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                      strokeDasharray={`${quotaRingLength} ${ringCircumference}`}
+                    />
+                  )}
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <strong className="text-lg font-extrabold text-slate-900">{quotaTotals.pct}%</strong>
+                  <strong className="text-lg font-extrabold text-slate-900">{quotaPercentLabel}</strong>
                   <span className="text-[10px] font-bold text-slate-500">Terisi</span>
                 </div>
               </div>
@@ -390,7 +415,7 @@ export default function AdminDashboardPage() {
                 <div className="flex items-center justify-between border-t border-slate-200 pt-1.5">
                   <span className="font-semibold text-slate-600">Sisa Tersedia</span>
                   <strong className="font-extrabold text-slate-900">
-                    {Math.max(0, quotaTotals.grandTotal - quotaTotals.grandBooked)} slot
+                    {quotaTotals.remaining} slot
                   </strong>
                 </div>
               </div>
@@ -398,9 +423,11 @@ export default function AdminDashboardPage() {
           </Card>
 
           {/* Poliklinik Overview Bar Card */}
-          <Card className="border-[1.5px] border-slate-200 p-5">
+          <Card className="min-w-0 border-[1.5px] border-slate-200 p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="m-0 text-[15px] font-extrabold text-slate-900">Ringkasan Dokter &amp; Jadwal per Poli</h3>
+              <h3 className="m-0 text-[15px] font-extrabold text-slate-900">
+                {poliChartMode === 'visits' ? 'Kunjungan Hari Ini per Poli' : 'Ringkasan Dokter & Jadwal per Poli'}
+              </h3>
               <Link href="/admin/poliklinik" className="text-xs font-bold text-teal-700 no-underline hover:underline">
                 Lihat Poli
               </Link>
@@ -411,31 +438,48 @@ export default function AdminDashboardPage() {
               </div>
             ) : (
               <>
-                <div className="flex h-28 items-end justify-around gap-3 border-b border-slate-200 pb-2">
-                  {poliChartBars.map((bar) => (
-                    <div key={bar.label} className="flex flex-col items-center gap-1.5" title={bar.fullName}>
-                      <div className="flex items-end gap-1.5">
-                        <div
-                          className="w-5 rounded-t-md bg-teal-600 transition-all"
-                          style={{ height: `${Math.max(10, (bar.docCount / maxBarVal) * 80)}px` }}
-                        />
-                        <div
-                          className="w-5 rounded-t-md bg-slate-800 transition-all"
-                          style={{ height: `${Math.max(10, (bar.schCount / maxBarVal) * 80)}px` }}
-                        />
-                      </div>
-                      <span className="max-w-[56px] truncate text-[10px] font-bold text-slate-700">
-                        {bar.label}
-                      </span>
-                    </div>
+                <div role="group" aria-label="Data grafik poliklinik" className="mb-3 flex flex-wrap gap-2">
+                  {([
+                    ['schedules', 'Dokter & Jadwal'],
+                    ['visits', 'Kunjungan Hari Ini'],
+                  ] as const).map(([mode, label]) => (
+                    <button key={mode} type="button" aria-pressed={poliChartMode === mode}
+                      onClick={() => setPoliChartMode(mode)}
+                      className={`min-h-9 rounded-full px-3 text-xs font-bold transition-colors ${poliChartMode === mode
+                        ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-teal-50'}`}>
+                      {label}
+                    </button>
                   ))}
                 </div>
-                <div className="mt-2.5 flex items-center justify-center gap-5 text-[11px] font-bold text-slate-600">
+                <div tabIndex={0} role="region" aria-label="Grafik per poliklinik" className="overflow-x-auto">
+                  <ul className="m-0 flex min-h-28 list-none items-end gap-2 border-b border-slate-200 p-0 pb-2">
+                    {poliChartBars.map((bar) => (
+                      <li key={bar.id} className="flex min-w-14 flex-1 flex-col items-center gap-1" title={bar.fullName}>
+                        <span className="sr-only">{bar.fullName}</span>
+                        <div className="flex items-end gap-1.5">
+                          {bar.values.map((value, index) => (
+                            <div key={poliChartSeries[index]} className="flex w-5 flex-col items-center">
+                              <span className="text-[10px] font-bold tabular-nums text-slate-700">
+                                <span className="sr-only">{poliChartSeries[index]} </span>{value}
+                              </span>
+                              <span aria-hidden="true"
+                                className={`w-full rounded-t-md motion-safe:transition-[height] ${index === 0 ? 'bg-teal-600' : 'bg-slate-800'}`}
+                                style={{ height: `${value === 0 ? 0 : Math.max(3, (value / maxBarVal) * 72)}px` }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                        <span className="max-w-[56px] truncate text-[10px] font-bold text-slate-700">{bar.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-bold text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-teal-600" /> Dokter Aktif
+                    <span className="h-2.5 w-2.5 rounded-sm bg-teal-600" /> {poliChartSeries[0]}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-slate-800" /> Sesi Jadwal
+                    <span className="h-2.5 w-2.5 rounded-sm bg-slate-800" /> {poliChartSeries[1]}
                   </span>
                 </div>
               </>

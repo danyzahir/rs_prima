@@ -19,7 +19,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {(session) => (
         <ToastProvider key={session.uid}>
           <AdminProvider enabled={session.role === 'ADMIN'}>
-            <QueueProvider assignedCounter={session.counterNumber} includeQuotas={pathname === '/loket/booking'}>
+            <QueueProvider assignedCounter={session.counterNumber}
+              includeQuotas={pathname === '/loket/booking'}
+              includeQuotaSummary={session.role === 'ADMIN' && pathname === '/admin/dashboard'}>
               <DashboardShell session={session}>{children}</DashboardShell>
             </QueueProvider>
           </AdminProvider>

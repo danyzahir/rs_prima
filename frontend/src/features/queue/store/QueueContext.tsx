@@ -5,7 +5,7 @@ import { useToast } from '@/components/ui';
 import type { CounterNumber } from '@/features/auth/types/auth.types';
 import { ApiError, apiRequest } from '@/lib/apiClient';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
-import { isBookingClosed, toDisplayDate, toInputDate } from '../utils/patientValidation';
+import { formatJakartaTime, isBookingClosed, toDisplayDate, toInputDate } from '../utils/patientValidation';
 import type {
   BookingQueueRecord,
   BookingReschedule,
@@ -33,6 +33,15 @@ interface ScheduleQuotaItem {
   bookingClosesAt?: number;
 }
 
+type QuotaTotalsItem = Pick<ScheduleQuotaItem, 'patientType' | 'totalQuota' | 'bookedCount' | 'remainingQuota'>;
+type QueueQuotaMode = 'none' | 'summary' | 'detail';
+
+const queueStatePaths: Record<QueueQuotaMode, string> = {
+  none: '/queue/state?quotas=0',
+  summary: '/queue/state?quotas=summary',
+  detail: '/queue/state',
+};
+
 interface QueueContextValue {
   polyclinics: PolyclinicItem[];
   doctors: DoctorItem[];
@@ -40,6 +49,7 @@ interface QueueContextValue {
   openCounters: CounterNumber[];
   operatorCounter?: CounterNumber;
   quotas: ScheduleQuotaItem[];
+  quotaTotals: QuotaTotalsItem[];
   activeCalledByPoli: Record<number, string>;
   queueStatus: 'loading' | 'ready' | 'error';
   refreshBookings: () => Promise<BookingQueueRecord[] | null>;
@@ -47,7 +57,7 @@ interface QueueContextValue {
   setQuotaView: (enabled: boolean) => void;
   pendingCheckInBadgeCount: number;
   readyTtsBadgeCount: number;
-  getQuotaStats: (patientType: PatientCategoryType, doctorInitials: string, visitDate: string, sessionName: SessionName, scheduleUid?: string) => { total: number; booked: number; remaining: number; bookingClosesAt?: number };
+  getQuotaStats: (patientType: PatientCategoryType, doctorInitials: string, visitDate: string, sessionName: SessionName, scheduleUid?: string) => { total: number; booked: number; remaining: number; bookingClosesAt?: number; scheduleUid?: string };
   createBooking: (input: CreateBookingInput) => Promise<BookingQueueRecord>;
   checkInBooking: (bookingId: string, counterNumber?: CounterNumber, options?: CheckInOptions) => Promise<'checked-in' | 'rescheduled' | null>;
   previewReschedule: (bookingId: string) => Promise<BookingRescheduleOffer>;
@@ -69,13 +79,14 @@ interface QueueStateResponse {
   doctors: DoctorItem[];
   bookings: BookingQueueRecord[];
   quotas?: ScheduleQuotaItem[];
+  quotaTotals?: QuotaTotalsItem[];
   openCounters?: CounterNumber[];
   operatorCounter?: CounterNumber;
 }
 
 interface QueueRefresh {
   pending: boolean;
-  includesQuotas: boolean;
+  quotaMode: QueueQuotaMode;
   result: Promise<BookingQueueRecord[] | null>;
 }
 
@@ -98,8 +109,9 @@ export const QueueProvider: React.FC<{
   children: React.ReactNode;
   assignedCounter?: CounterNumber;
   includeQuotas?: boolean;
+  includeQuotaSummary?: boolean;
   patientSession?: { uid: string; onChange: () => void };
-}> = ({ children, assignedCounter, includeQuotas = true, patientSession }) => {
+}> = ({ children, assignedCounter, includeQuotas = true, includeQuotaSummary = false, patientSession }) => {
   const accountUid = patientSession?.uid;
   const onSessionChange = patientSession?.onChange;
   const { showToast } = useToast();
@@ -108,24 +120,26 @@ export const QueueProvider: React.FC<{
   const [bookings, setBookings] = useState<BookingQueueRecord[]>([]);
   const [queueStatus, setQueueStatus] = useState<QueueContextValue['queueStatus']>('loading');
   const [quotas, setQuotas] = useState<ScheduleQuotaItem[]>([]);
+  const [quotaTotals, setQuotaTotals] = useState<QuotaTotalsItem[]>([]);
   const [openCounters, setOpenCounters] = useState<CounterNumber[]>([]);
   const [operatorCounter, setOperatorCounter] = useState(assignedCounter);
   const [reducedPolling, setReducedPolling] = useState(false);
   const [quotaView, setQuotaView] = useState(false);
   const loadQuotas = includeQuotas || quotaView;
+  const quotaMode = loadQuotas ? 'detail' : includeQuotaSummary ? 'summary' : 'none';
   const queueRequest = useRef<QueueRefresh | null>(null);
   const pendingQueueActions = useRef(new Set<string>());
 
   const loadState = useCallback((force = false) => {
-    if (!force && queueRequest.current?.pending && queueRequest.current.includesQuotas === loadQuotas) {
+    if (!force && queueRequest.current?.pending && queueRequest.current.quotaMode === quotaMode) {
       return queueRequest.current.result;
     }
 
     // A refresh started after a write supersedes any older read still in flight.
     const refresh: QueueRefresh = {
       pending: true,
-      includesQuotas: loadQuotas,
-      result: apiRequest<QueueStateResponse>(loadQuotas ? '/queue/state' : '/queue/state?quotas=0', {
+      quotaMode,
+      result: apiRequest<QueueStateResponse>(queueStatePaths[quotaMode], {
         signal: AbortSignal.timeout(12000),
         headers: accountUid ? { 'X-RS-Prima-Account': accountUid } : undefined,
       })
@@ -134,6 +148,7 @@ export const QueueProvider: React.FC<{
           setPolyclinics(data.polyclinics);
           setDoctors(data.doctors);
           if (loadQuotas) setQuotas(data.quotas ?? []);
+          if (quotaMode === 'summary') setQuotaTotals(data.quotaTotals ?? []);
           setOpenCounters(data.openCounters ?? []);
           setOperatorCounter(data.operatorCounter ?? assignedCounter);
           setBookings(data.bookings);
@@ -153,7 +168,7 @@ export const QueueProvider: React.FC<{
     };
     queueRequest.current = refresh;
     return refresh.result;
-  }, [accountUid, assignedCounter, loadQuotas, onSessionChange]);
+  }, [accountUid, assignedCounter, loadQuotas, onSessionChange, quotaMode]);
 
   const refreshBookings = useCallback(() => loadState(true), [loadState]);
 
@@ -183,6 +198,7 @@ export const QueueProvider: React.FC<{
     const open = matches.filter((entry) => !isBookingClosed(entry.bookingClosesAt));
     const match = open.find((entry) => entry.remainingQuota > 0) ?? open[0] ?? matches[0];
     return {
+      scheduleUid: match?.scheduleUid,
       total: match?.totalQuota ?? 0,
       booked: match?.bookedCount ?? 0,
       remaining: match?.remainingQuota ?? 0,
@@ -214,7 +230,8 @@ export const QueueProvider: React.FC<{
       if (result?.rescheduled) {
         const moved = result.rescheduled;
         setBookings((prev) => prev.map((b) => b.id === bookingId ? { ...b, ...moved } : b));
-        showToast(`Booking dipindah ke ${toDisplayDate(moved.visitDate)} pukul ${moved.practiceStart} WIB. Nomor baru ${moved.queueCode}.`, { tone: 'warning' });
+        const arrival = moved.checkInOpensAt !== undefined ? formatJakartaTime(moved.checkInOpensAt) : `${moved.practiceStart} WIB`;
+        showToast(`Booking dipindah ke ${toDisplayDate(moved.visitDate)}. Check-in mulai pukul ${arrival}. Nomor baru ${moved.queueCode}.`, { tone: 'warning' });
         return 'rescheduled';
       }
       setBookings((prev) => prev.map((b) => b.id === bookingId ? {
@@ -358,6 +375,7 @@ export const QueueProvider: React.FC<{
       openCounters,
       operatorCounter,
       quotas,
+      quotaTotals,
       activeCalledByPoli,
       queueStatus,
       refreshBookings,
@@ -376,7 +394,7 @@ export const QueueProvider: React.FC<{
       callNextInPoli,
       markQueueDone,
     };
-  }, [polyclinics, doctors, bookings, quotas, openCounters, operatorCounter, activeCalledByPoli, queueStatus, refreshBookings, showToast]);
+  }, [polyclinics, doctors, bookings, quotas, quotaTotals, openCounters, operatorCounter, activeCalledByPoli, queueStatus, refreshBookings, showToast]);
 
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 };
