@@ -1,8 +1,6 @@
 package domain
 
-import (
-	"time"
-)
+import "time"
 
 // PatientCategory maps to table `patient_categories` (Zona 1).
 type PatientCategory struct {

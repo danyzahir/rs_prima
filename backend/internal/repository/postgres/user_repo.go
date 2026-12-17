@@ -115,8 +115,8 @@ func (r *userRepository) FindByUID(ctx context.Context, uid string) (*domain.Use
 
 func (r *userRepository) Create(ctx context.Context, user *domain.User) error {
 	const query = `
-		INSERT INTO users (uid, username, email, password, full_name, role, is_active, is_deleted, created_at, updated_at, patient_nik, patient_birth_date)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::date)
+		INSERT INTO users (uid, username, email, password, full_name, role, is_active, is_deleted, created_at, updated_at, patient_nik, patient_birth_date, patient_gender)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::date, $13)
 		RETURNING id`
 
 	err := r.pool.QueryRow(
@@ -134,6 +134,7 @@ func (r *userRepository) Create(ctx context.Context, user *domain.User) error {
 		user.UpdatedAt,
 		user.PatientIdentity.NIK,
 		user.PatientIdentity.BirthDate,
+		user.PatientIdentity.Gender,
 	).Scan(&user.ID)
 
 	if err != nil {

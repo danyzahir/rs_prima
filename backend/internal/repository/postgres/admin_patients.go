@@ -73,31 +73,6 @@ func (r *AdminRepository) CreatePatient(ctx context.Context, req AdminPatientDTO
 	return &req, nil
 }
 
-func (r *AdminRepository) UpdatePatient(ctx context.Context, uid string, req AdminPatientDTO) (*AdminPatientDTO, error) {
-	catID, err := r.getCategoryID(ctx, req.Category)
-	if err != nil {
-		return nil, err
-	}
-	gender := normalizeGender(req.Gender)
-	dob, err := parsePatientBirthDate(req.BirthDate)
-	if err != nil {
-		return nil, err
-	}
-	const query = `
-		UPDATE patients
-		SET category_id = $1, nik = $2, full_name = $3, address = $4, gender = $5, date_of_birth = $6::date, phone = $7, updated_at = NOW()
-		WHERE uid = $8 AND is_deleted = FALSE
-		RETURNING medical_record_no`
-	if err := r.pool.QueryRow(ctx, query, catID, strings.TrimSpace(req.NIK), strings.TrimSpace(req.FullName),
-		strings.TrimSpace(req.Address), gender, dob, strings.TrimSpace(req.Phone), uid).Scan(&req.MedicalRecordNo); err != nil {
-		return nil, err
-	}
-	req.ID = uid
-	req.Gender = gender
-	req.BirthDate = dob
-	return &req, nil
-}
-
 func (r *AdminRepository) getCategoryID(ctx context.Context, code string) (int64, error) {
 	clean := "UMUM"
 	if strings.EqualFold(strings.TrimSpace(code), "VIP") {

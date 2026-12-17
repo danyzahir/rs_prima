@@ -100,7 +100,7 @@ func TestAuthHTTPFlow(t *testing.T) {
 	}
 
 	// 1. Register
-	regBody := `{"username":"admin.utama","email":"admin@rsprima.id","password":"Password123!","fullName":"Admin Utama RS","role":"ADMIN","captchaToken":"verified-test-token"}`
+	regBody := `{"username":"admin.utama","email":"admin@rsprima.id","password":"Password123!","fullName":"Admin Utama RS","role":"ADMIN","gender":"L","captchaToken":"verified-test-token"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewBufferString(regBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

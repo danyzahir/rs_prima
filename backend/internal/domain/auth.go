@@ -6,13 +6,12 @@ import (
 )
 
 var (
-	ErrInvalidCredentials     = errors.New("email/username atau kata sandi tidak sesuai")
-	ErrAccountInactive        = errors.New("akun pengguna tidak aktif")
-	ErrAccountExists          = errors.New("username atau email sudah terdaftar")
-	ErrUserNotFound           = errors.New("pengguna tidak ditemukan")
-	ErrInvalidToken           = errors.New("token tidak valid atau sudah kedaluwarsa")
-	ErrInvalidRole            = errors.New("peran pengguna tidak valid")
-	ErrInvalidPatientIdentity = errors.New("NIK atau tanggal lahir pasien tidak valid")
+	ErrInvalidCredentials = errors.New("email/username atau kata sandi tidak sesuai")
+	ErrAccountInactive    = errors.New("akun pengguna tidak aktif")
+	ErrAccountExists      = errors.New("username atau email sudah terdaftar")
+	ErrUserNotFound       = errors.New("pengguna tidak ditemukan")
+	ErrInvalidToken       = errors.New("token tidak valid atau sudah kedaluwarsa")
+	ErrInvalidRole        = errors.New("peran pengguna tidak valid")
 )
 
 // AuthenticatedUser matches the frontend `AuthenticatedUser` TypeScript interface.
@@ -44,6 +43,7 @@ type RegisterRequest struct {
 	FullName  string   `json:"fullName"`
 	NIK       string   `json:"nik"`
 	BirthDate string   `json:"birthDate"`
+	Gender    string   `json:"gender"`
 	Role      UserRole `json:"role"`
 }
 

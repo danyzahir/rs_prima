@@ -112,7 +112,7 @@ export default function LoketBookingPage() {
       setSavedNotice('Nama Lengkap pasien wajib diisi.');
       return;
     }
-    const phoneErr = validatePhone(phone);
+    const phoneErr = validatePhone(phone, { optional: true });
     if (phoneErr) {
       setSavedNotice(phoneErr);
       return;
@@ -265,7 +265,7 @@ export default function LoketBookingPage() {
             </div>
 
             <div className="dash-field">
-              <label htmlFor="bk-phone">Nomor Telepon / WhatsApp *</label>
+              <label htmlFor="bk-phone">Nomor Telepon / WhatsApp (opsional)</label>
               <input
                 id="bk-phone"
                 type="tel"
@@ -385,7 +385,7 @@ export default function LoketBookingPage() {
         <Card className="booking-summary-card">
           <div className="quota-head">
             <h3>Kuota Sesi Praktik</h3>
-            <span className="quota-status">{bookingClosed ? 'Sesi berakhir' : quota.remaining > 0 ? 'Tersedia' : 'Penuh'}</span>
+            <span className="quota-status">{bookingClosed ? 'Booking ditutup' : quota.remaining > 0 ? 'Tersedia' : 'Penuh'}</span>
           </div>
 
           <div className="quota-numbers">

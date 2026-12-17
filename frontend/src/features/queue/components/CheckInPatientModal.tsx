@@ -92,8 +92,8 @@ export function CheckInPatientModal({ booking, onConfirm, onClose }: CheckInPati
                   <option value="P">Perempuan</option>
                 </select>
               </label>
-              <label className="dash-field">Nomor Telepon
-                <input name="phone" className="dash-input" type="tel" defaultValue={selectedMaster?.phone ?? booking.phone} required minLength={10} maxLength={20} />
+              <label className="dash-field">Nomor Telepon / WhatsApp (opsional)
+                <input name="phone" className="dash-input" type="tel" defaultValue={selectedMaster?.phone ?? booking.phone} minLength={10} maxLength={20} />
               </label>
             </div>
             <label className="dash-field">Alamat (opsional)

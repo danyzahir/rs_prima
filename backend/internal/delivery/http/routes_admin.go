@@ -16,7 +16,6 @@ func registerAdminRoutes(routes *gin.RouterGroup, admin *handler.AdminHandler) {
 	patients := routes.Group("/patients")
 	registerRead(patients, "", admin.ListPatients)
 	patients.POST("", serveHTTP(admin.CreatePatient))
-	patients.PUT("/:uid", serveHTTP(admin.UpdatePatient))
 
 	polyclinics := routes.Group("/polyclinics")
 	registerRead(polyclinics, "", admin.ListPolyclinics)

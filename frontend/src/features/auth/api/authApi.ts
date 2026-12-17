@@ -58,6 +58,7 @@ export interface RegisterInput {
   fullName: string;
   nik: string;
   birthDate: string;
+  gender: 'L' | 'P';
   captchaToken: string;
 }
 
@@ -80,6 +81,7 @@ export async function registerRequest(payload: RegisterInput): Promise<LoginResp
         fullName: payload.fullName.trim(),
         nik: payload.nik.trim(),
         birthDate: payload.birthDate,
+        gender: payload.gender,
         captchaToken: payload.captchaToken,
       }),
     });

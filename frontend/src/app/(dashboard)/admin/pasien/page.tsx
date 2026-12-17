@@ -8,12 +8,12 @@ import { AdminFilterBar, AdminKpiStrip } from '@/features/admin/components/Admin
 import { downloadCsv, useAdminStore } from '@/features/admin/store/AdminContext';
 import type { MasterPatientRecord } from '@/features/admin/types/admin.types';
 import type { PatientCategoryType } from '@/features/queue/types/queue.types';
-import { sanitizeDigits, todayInJakarta, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
+import { sanitizeDigits, todayInJakarta, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
 
 const PAGE_SIZE = 10;
 
 export default function AdminPasienPage() {
-  const { patients, savePatient } = useAdminStore();
+  const { patients, createPatient } = useAdminStore();
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'ALL' | 'UMUM' | 'VIP'>('ALL');
@@ -30,7 +30,6 @@ export default function AdminPasienPage() {
   const [detailTarget, setDetailTarget] = useState<MasterPatientRecord | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<MasterPatientRecord | null>(null);
   const [form, setForm] = useState({
     fullName: '',
     nik: '',
@@ -65,7 +64,6 @@ export default function AdminPasienPage() {
   const vipPct = patients.length ? 100 - umumPct : 0;
 
   function openAdd() {
-    setEditing(null);
     setFormError(null);
     setForm({
       fullName: '',
@@ -75,21 +73,6 @@ export default function AdminPasienPage() {
       birthDate: '',
       phone: '',
       address: '',
-    });
-    setModalOpen(true);
-  }
-
-  function openEdit(pat: MasterPatientRecord) {
-    setEditing(pat);
-    setFormError(null);
-    setForm({
-      fullName: pat.fullName,
-      nik: pat.nik,
-      category: pat.category,
-      gender: pat.gender,
-      birthDate: toInputDate(pat.birthDate),
-      phone: pat.phone,
-      address: pat.address,
     });
     setModalOpen(true);
   }
@@ -119,8 +102,7 @@ export default function AdminPasienPage() {
       setFormError('Masukkan tanggal lahir yang valid.');
       return;
     }
-    savePatient({
-      id: editing?.id,
+    createPatient({
       fullName: form.fullName.trim(),
       nik: form.nik.trim(),
       category: form.category,
@@ -226,9 +208,6 @@ export default function AdminPasienPage() {
                   <td className="td-strong">{pat.phone}</td>
                   <td>
                     <div className="admin-row-actions">
-                      <Button type="button" variant="outline" size="sm" onClick={() => openEdit(pat)}>
-                        Edit
-                      </Button>
                       <Button
                         type="button"
                         variant="primary"
@@ -303,7 +282,7 @@ export default function AdminPasienPage() {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Form Master Pasien">
           <Card className="modal-card">
             <div className="modal-head">
-              <h3>{editing ? 'Edit Data Pasien' : 'Tambah Pasien Baru'}</h3>
+              <h3>Tambah Pasien Baru</h3>
             </div>
             <form onSubmit={handleSave} className="admin-modal-form" noValidate>
               {formError && <AlertBanner tone="error">{formError}</AlertBanner>}
@@ -313,7 +292,7 @@ export default function AdminPasienPage() {
                   <input
                     id="pat-rm"
                     type="text"
-                    value={editing?.medicalRecordNo ?? ''}
+                    value=""
                     readOnly
                     placeholder="Otomatis saat disimpan"
                     className="dash-input rm-readonly"

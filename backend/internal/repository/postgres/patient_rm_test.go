@@ -6,8 +6,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"rs-prima-backend/internal/domain"
 	"rs-prima-backend/migrations"
 )
 
@@ -40,11 +42,6 @@ func TestAutomaticPatientRM(t *testing.T) {
 	if !format.MatchString(p.MedicalRecordNo) {
 		t.Fatal("expected generated record number")
 	}
-	input.Address = "Alamat baru"
-	updated, err := repo.UpdatePatient(ctx, p.ID, input)
-	if err != nil || updated.MedicalRecordNo != p.MedicalRecordNo {
-		t.Fatalf("RM changed during profile update: %v", err)
-	}
 	if _, err = pool.Exec(ctx, "UPDATE patients SET medical_record_no=$1 WHERE uid=$2", uuid.NewString()[:16], p.ID); err == nil {
 		t.Fatal("database allowed an RM change")
 	}
@@ -62,9 +59,37 @@ func TestAutomaticPatientRM(t *testing.T) {
 	if err != nil || existing.RecordNo != p.MedicalRecordNo {
 		t.Fatalf("booking failed to reuse RM: %v", err)
 	}
+	details.Phone = ""
+	withoutContact, err := findOrRegisterBookingPatient(ctx, tx, categoryID, details, true)
+	if err != nil || withoutContact.ID != existing.ID || withoutContact.Phone != existing.Phone {
+		t.Fatalf("an omitted phone must not block identity matching or overwrite a saved number: %v", err)
+	}
 	details.NIK = "0000000000000002"
 	fresh, err := findOrRegisterBookingPatient(ctx, tx, categoryID, details, true)
 	if err != nil || !format.MatchString(fresh.RecordNo) || fresh.RecordNo == existing.RecordNo {
 		t.Fatalf("expected a distinct RM for a new booking: %v", err)
+	}
+	if fresh.Phone != "" {
+		t.Fatal("expected the new patient's phone to stay empty")
+	}
+
+	account := &domain.User{
+		UID: uuid.NewString(), Username: "gender-test", Password: "test-only", FullName: "Pasien Daftar",
+		Role: domain.RoleUser, IsActive: true, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		PatientIdentity: domain.PatientIdentity{NIK: "0000000000000003", BirthDate: "1995-06-12", Gender: "P"},
+	}
+	users := NewUserRepository(pool)
+	if err := users.Create(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	savedAccount, err := users.FindByUID(ctx, account.UID)
+	if err != nil || savedAccount == nil || savedAccount.PatientIdentity.Gender != "P" || savedAccount.PatientIdentity.Phone != "" {
+		t.Fatalf("registration should store gender with the phone unset: %v", err)
+	}
+	onlinePatient, err := patientForOnlineBooking(ctx, tx, &domain.AuthenticatedUser{
+		FullName: savedAccount.FullName, PatientIdentity: &savedAccount.PatientIdentity,
+	}, account.ID, categoryID)
+	if err != nil || onlinePatient.ID == 0 || onlinePatient.Phone != "" {
+		t.Fatalf("an online booking should link a valid patient even without a phone: %v", err)
 	}
 }

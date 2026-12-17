@@ -14,5 +14,3 @@ type AdminHandler struct {
 func NewAdminHandler(repo *postgres.AdminRepository) *AdminHandler {
 	return &AdminHandler{repo: repo}
 }
-
-// --- USERS ---

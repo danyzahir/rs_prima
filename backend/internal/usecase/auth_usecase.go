@@ -1,8 +1,6 @@
 package usecase
 
-import (
-	"rs-prima-backend/internal/domain"
-)
+import "rs-prima-backend/internal/domain"
 
 type authUsecase struct {
 	userRepo domain.UserRepository

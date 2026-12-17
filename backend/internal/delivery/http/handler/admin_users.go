@@ -73,5 +73,3 @@ func (h *AdminHandler) ToggleUser(w http.ResponseWriter, r *http.Request) {
 		CounterNumber string `json:"counterNumber,omitempty"`
 	}{active, counter})
 }
-
-// --- PATIENTS ---

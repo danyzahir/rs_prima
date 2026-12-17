@@ -17,6 +17,9 @@ func (u *authUsecase) Register(ctx context.Context, req domain.RegisterRequest) 
 	if (nik != "" || birthDate != "") && !domain.ValidPatientBirthIdentity(nik, birthDate) {
 		return nil, domain.ErrInvalidPatientIdentity
 	}
+	if req.Gender != "L" && req.Gender != "P" {
+		return nil, domain.ErrInvalidPatientGender
+	}
 	// Public self-registration is strictly for patient accounts; staff are created by admin.
 	role := domain.RoleUser
 
@@ -57,7 +60,7 @@ func (u *authUsecase) Register(ctx context.Context, req domain.RegisterRequest) 
 		Email:           emailPtr,
 		Password:        hashed,
 		FullName:        fullName,
-		PatientIdentity: domain.PatientIdentity{NIK: nik, BirthDate: birthDate},
+		PatientIdentity: domain.PatientIdentity{NIK: nik, BirthDate: birthDate, Gender: req.Gender},
 		Role:            role,
 		IsActive:        true,
 		IsDeleted:       false,

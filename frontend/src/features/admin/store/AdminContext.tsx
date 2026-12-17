@@ -27,7 +27,7 @@ interface AdminContextValue {
   ensureWeekSchedules: (untilDate: string) => Promise<void>;
   toggleScheduleStatus: (id: string) => void;
   releaseVipQuota: (id: string) => void;
-  savePatient: (record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'> & { id?: string }) => void;
+  createPatient: (record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'>) => void;
   saveUser: (record: Omit<MasterUserAccountRecord, 'id'> & { id?: string; password?: string }) => Promise<boolean>;
   toggleUserStatus: (id: string) => void;
 }
@@ -256,28 +256,14 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       });
   }
 
-  function savePatient(record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'> & { id?: string }) {
-    const isEdit = Boolean(record.id);
-    const req = isEdit
-      ? apiRequest<MasterPatientRecord>(`/admin/patients/${record.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(record),
-        })
-      : apiRequest<MasterPatientRecord>('/admin/patients', {
-          method: 'POST',
-          body: JSON.stringify(record),
-        });
-
-    void req
+  function createPatient(record: Omit<MasterPatientRecord, 'id' | 'medicalRecordNo'>) {
+    void apiRequest<MasterPatientRecord>('/admin/patients', {
+      method: 'POST',
+      body: JSON.stringify(record),
+    })
       .then((saved) => {
-        setPatients((prev) =>
-          isEdit ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev],
-        );
-        showToast(
-          isEdit
-            ? `Data pasien "${saved.fullName}" berhasil diperbarui.`
-            : `Pasien "${saved.fullName}" berhasil disimpan ke database.`,
-        );
+        setPatients((prev) => [saved, ...prev]);
+        showToast(`Pasien "${saved.fullName}" berhasil disimpan ke database.`);
       })
       .catch((err) => {
         showToast(err instanceof Error ? err.message : 'Gagal menyimpan pasien.', { tone: 'warning' });
@@ -335,7 +321,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode; enabled?: bool
       ensureWeekSchedules,
       toggleScheduleStatus,
       releaseVipQuota,
-      savePatient,
+      createPatient,
       saveUser,
       toggleUserStatus,
     }),

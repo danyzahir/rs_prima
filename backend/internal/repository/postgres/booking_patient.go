@@ -18,7 +18,6 @@ type patientIdentityMismatch struct {
 }
 
 func (e *patientIdentityMismatch) Error() string { return errPatientIdentityMismatch.Error() }
-
 func (e *patientIdentityMismatch) Unwrap() error { return errPatientIdentityMismatch }
 
 func patientForOnlineBooking(ctx context.Context, tx pgx.Tx, user *domain.AuthenticatedUser, accountID, categoryID int64) (bookingPatient, error) {
@@ -44,7 +43,7 @@ func patientForOnlineBooking(ctx context.Context, tx pgx.Tx, user *domain.Authen
 	}
 
 	pending := bookingPatient{Name: user.FullName}
-	if !domain.ValidPatientBirthIdentity(identity.NIK, identity.BirthDate) || identity.Phone == "" ||
+	if !domain.ValidPatientBirthIdentity(identity.NIK, identity.BirthDate) ||
 		(identity.Gender != "L" && identity.Gender != "P") {
 		return pending, nil
 	}
@@ -92,7 +91,7 @@ func findOrRegisterBookingPatient(ctx context.Context, tx pgx.Tx, categoryID int
 		if !strings.EqualFold(patient.Name, details.Name) {
 			fields = append(fields, "nama lengkap")
 		}
-		if patient.Phone != details.Phone {
+		if patient.Phone != "" && details.Phone != "" && patient.Phone != details.Phone {
 			fields = append(fields, "nomor telepon")
 		}
 		if len(fields) > 0 {

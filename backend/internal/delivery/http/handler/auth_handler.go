@@ -256,7 +256,7 @@ func (h *AuthHandler) writeAuthError(w http.ResponseWriter, err error) {
 		response.Error(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrAccountExists):
 		response.Error(w, http.StatusConflict, err.Error())
-	case errors.Is(err, domain.ErrInvalidRole), errors.Is(err, domain.ErrInvalidPatientIdentity):
+	case errors.Is(err, domain.ErrInvalidRole), errors.Is(err, domain.ErrInvalidPatientIdentity), errors.Is(err, domain.ErrInvalidPatientGender):
 		response.Error(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, domain.ErrUserNotFound):
 		response.Error(w, http.StatusNotFound, err.Error())

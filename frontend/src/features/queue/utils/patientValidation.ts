@@ -60,10 +60,11 @@ export function validateNik(nik: string): string | null {
   return null;
 }
 
-export function validatePhone(phone: string): string | null {
+export function validatePhone(phone: string, { optional = false } = {}): string | null {
   const clean = phone.trim();
+  if (optional && !clean) return null;
   if (!/^08\d{8,11}$/.test(clean)) {
-    return 'No. HP / WhatsApp wajib diawali 08 dan berisi 10–13 digit angka.';
+    return 'No. HP / WhatsApp harus diawali 08 dan berisi 10–13 digit angka.';
   }
   return null;
 }

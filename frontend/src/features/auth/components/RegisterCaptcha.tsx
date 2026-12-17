@@ -9,6 +9,7 @@ interface Turnstile {
     action: string;
     language: string;
     size: 'flexible';
+    appearance: 'interaction-only';
     callback: (token: string) => void;
     'error-callback': () => void;
     'expired-callback': () => void;
@@ -18,7 +19,7 @@ interface Turnstile {
 }
 
 const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ||
-  (process.env.NODE_ENV === 'development' ? '1x00000000000000000000AA' : '');
+  (process.env.NODE_ENV === 'development' ? '1x00000000000000000000BB' : '');
 
 export function RegisterCaptcha({ onToken }: { onToken: (token: string) => void }) {
   const container = useRef<HTMLDivElement>(null);
@@ -40,6 +41,7 @@ export function RegisterCaptcha({ onToken }: { onToken: (token: string) => void 
       action: 'register',
       language: 'id',
       size: 'flexible',
+      appearance: 'interaction-only',
       callback: (token) => {
         onToken(token);
         setFailed(false);
@@ -64,7 +66,7 @@ export function RegisterCaptcha({ onToken }: { onToken: (token: string) => void 
         onReady={() => setReady(true)}
         onError={() => { onToken(''); setFailed(true); }}
       />
-      <div ref={container} className="min-h-[65px]" />
+      <div ref={container} />
       {failed && <p role="status" className="text-sm text-rose-700">Verifikasi belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.</p>}
     </div>
   );

@@ -64,6 +64,7 @@ func TestAuthUsecase_RegisterLoginRefreshAndMe(t *testing.T) {
 		Email:    &email,
 		Password: "Password123!",
 		FullName: "Siti Nurhaliza",
+		Gender:   "P",
 		Role:     domain.RolePetugasLoket,
 	})
 	if err != nil {
@@ -74,6 +75,10 @@ func TestAuthUsecase_RegisterLoginRefreshAndMe(t *testing.T) {
 	}
 	if regRes.Tokens.AccessToken == "" || regRes.Tokens.RefreshToken == "" {
 		t.Fatal("expected non-empty access and refresh tokens")
+	}
+	currentUser, err := uc.GetCurrentUser(ctx, regRes.User.UID)
+	if err != nil || currentUser.PatientIdentity == nil || currentUser.PatientIdentity.Gender != "P" {
+		t.Fatalf("registered gender missing from patient profile: %v", err)
 	}
 
 	// Login by email

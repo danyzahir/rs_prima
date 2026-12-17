@@ -31,21 +31,3 @@ func (h *AdminHandler) CreatePatient(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Success(w, http.StatusCreated, "pasien berhasil ditambahkan", item)
 }
-
-func (h *AdminHandler) UpdatePatient(w http.ResponseWriter, r *http.Request) {
-	uid := r.PathValue("uid")
-	r.Body = http.MaxBytesReader(w, r.Body, maxAdminBodyBytes)
-	var req postgres.AdminPatientDTO
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "format JSON tidak valid")
-		return
-	}
-	item, err := h.repo.UpdatePatient(r.Context(), uid, req)
-	if err != nil {
-		response.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	response.Success(w, http.StatusOK, "data pasien berhasil diperbarui", item)
-}
-
-// --- POLYCLINICS ---

@@ -66,5 +66,3 @@ func (h *AdminHandler) TogglePolyclinic(w http.ResponseWriter, r *http.Request) 
 	}
 	response.Success(w, http.StatusOK, "status poliklinik diperbarui", map[string]bool{"isActive": active})
 }
-
-// --- DOCTORS ---

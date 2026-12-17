@@ -18,6 +18,7 @@ interface RegisterErrors {
   email?: string;
   nik?: string;
   birthDate?: string;
+  gender?: string;
   password?: string;
   confirmPassword?: string;
   captcha?: string;
@@ -29,6 +30,7 @@ export const RegisterFormPanel: React.FC = () => {
   const [email, setEmail] = useState('');
   const [nik, setNik] = useState('');
   const [birthDate, setBirthDate] = useState('');
+  const [gender, setGender] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [captchaToken, setCaptchaToken] = useState('');
@@ -76,6 +78,10 @@ export const RegisterFormPanel: React.FC = () => {
       nextErrors.birthDate = 'Pilih tanggal lahir Anda.';
     }
 
+    if (gender !== 'L' && gender !== 'P') {
+      nextErrors.gender = 'Pilih jenis kelamin.';
+    }
+
     if (!hasMinLength || !hasUpper || !hasNumber || !hasSymbol) {
       nextErrors.password =
         'Kata sandi harus min. 8 karakter serta mengandung huruf besar, angka, dan simbol.';
@@ -89,7 +95,7 @@ export const RegisterFormPanel: React.FC = () => {
       nextErrors.captcha = 'Selesaikan verifikasi sebelum mendaftar.';
     }
 
-    if (Object.keys(nextErrors).length > 0) {
+    if (Object.keys(nextErrors).length > 0 || (gender !== 'L' && gender !== 'P')) {
       setErrors(nextErrors);
       return;
     }
@@ -111,6 +117,7 @@ export const RegisterFormPanel: React.FC = () => {
         fullName: cleanName,
         nik,
         birthDate,
+        gender,
         captchaToken,
       });
 
@@ -175,37 +182,58 @@ export const RegisterFormPanel: React.FC = () => {
               error={errors.email}
             />
 
-            <div className="grid grid-cols-1 gap-[15px] min-[640px]:grid-cols-2">
-              <InputField
-                id="register-nik"
-                name="nik"
-                type="text"
-                inputMode="numeric"
-                label="NIK (16 Digit)"
-                value={nik}
-                onChange={(e) => {
-                  setNik(sanitizeDigits(e.target.value, 16));
-                  clearError('nik');
-                }}
-                placeholder="Masukkan 16 digit NIK"
-                error={errors.nik}
-              />
+            <InputField
+              id="register-nik"
+              name="nik"
+              type="text"
+              inputMode="numeric"
+              label="NIK (16 Digit)"
+              value={nik}
+              onChange={(e) => {
+                setNik(sanitizeDigits(e.target.value, 16));
+                clearError('nik');
+              }}
+              placeholder="Masukkan 16 digit NIK"
+              error={errors.nik}
+            />
 
-              <div>
-              <label htmlFor="register-birthdate" className="mb-[7px] block text-[12.5px] font-medium text-slate-700">Tanggal Lahir</label>
-              <DatePicker
-                id="register-birthdate"
-                name="birthDate"
-                value={birthDate}
-                onChange={(value) => {
-                  setBirthDate(value);
-                  clearError('birthDate');
-                }}
-                aria-invalid={Boolean(errors.birthDate)}
-                aria-describedby={errors.birthDate ? 'register-birthdate-error' : undefined}
-                className="h-[46px] w-full rounded-[10px] border border-slate-300 bg-white px-3.5 text-[13.5px]"
-              />
-              {errors.birthDate && <span id="register-birthdate-error" className="mt-[5px] block text-[11.5px] text-red-600">{errors.birthDate}</span>}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label htmlFor="register-birthdate" className="mb-[7px] block text-[12.5px] font-medium text-slate-700">Tanggal Lahir</label>
+                <DatePicker
+                  id="register-birthdate"
+                  name="birthDate"
+                  value={birthDate}
+                  onChange={(value) => {
+                    setBirthDate(value);
+                    clearError('birthDate');
+                  }}
+                  aria-invalid={Boolean(errors.birthDate)}
+                  aria-describedby={errors.birthDate ? 'register-birthdate-error' : undefined}
+                  className="h-[46px] w-full rounded-[10px] border border-slate-300 bg-white px-3 text-[13.5px]"
+                />
+                {errors.birthDate && <span id="register-birthdate-error" className="mt-[5px] block text-[11.5px] text-red-600">{errors.birthDate}</span>}
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="register-gender" className="mb-[7px] block text-[12.5px] font-medium text-slate-700">Jenis Kelamin</label>
+                <select
+                  id="register-gender"
+                  name="gender"
+                  required
+                  value={gender}
+                  onChange={(event) => {
+                    setGender(event.target.value);
+                    clearError('gender');
+                  }}
+                  aria-invalid={Boolean(errors.gender)}
+                  aria-describedby={errors.gender ? 'register-gender-error' : undefined}
+                  className="h-[46px] w-full rounded-[10px] border border-slate-300 bg-white px-3 text-[13.5px] text-slate-900 focus:border-teal-700 focus:outline-none"
+                >
+                  <option value="">Pilih</option>
+                  <option value="L">Laki-laki</option>
+                  <option value="P">Perempuan</option>
+                </select>
+                {errors.gender && <p id="register-gender-error" className="mt-[5px] text-[11.5px] text-red-600">{errors.gender}</p>}
               </div>
             </div>
 
@@ -306,13 +334,12 @@ export const RegisterFormPanel: React.FC = () => {
               error={errors.confirmPassword}
             />
 
-            <div>
-              <RegisterCaptcha key={captchaVersion} onToken={setCaptchaToken} />
-              {errors.captcha && !captchaToken && (
-                <p role="status" className="mt-1 text-sm text-rose-700">{errors.captcha}</p>
-              )}
-            </div>
           </div>
+
+          <RegisterCaptcha key={captchaVersion} onToken={setCaptchaToken} />
+          {errors.captcha && !captchaToken && (
+            <p role="status" className="mt-1 text-sm text-rose-700">{errors.captcha}</p>
+          )}
 
           <Button
             type="submit"

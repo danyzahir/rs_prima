@@ -57,5 +57,3 @@ func (h *AdminHandler) ToggleDoctor(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Success(w, http.StatusOK, "status dokter diperbarui", map[string]bool{"isActive": active})
 }
-
-// --- SCHEDULES ---

@@ -47,8 +47,8 @@ func (h *AdminHandler) UpdateOwnProfile(w http.ResponseWriter, r *http.Request) 
 			response.Error(w, http.StatusBadRequest, domain.ErrInvalidPatientIdentity.Error())
 			return
 		}
-		if len(identity.Phone) < 10 || len(identity.Phone) > 13 || !strings.HasPrefix(identity.Phone, "08") || strings.Trim(identity.Phone, "0123456789") != "" {
-			response.Error(w, http.StatusBadRequest, "nomor telepon wajib diawali 08 dan berisi 10–13 digit")
+		if !domain.ValidOptionalPatientPhone(identity.Phone) {
+			response.Error(w, http.StatusBadRequest, "nomor telepon harus diawali 08 dan berisi 10–13 digit")
 			return
 		}
 		if (identity.Gender != "L" && identity.Gender != "P") || len(identity.Address) > 500 {
