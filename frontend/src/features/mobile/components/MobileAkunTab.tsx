@@ -14,6 +14,7 @@ interface MobileAkunTabProps {
   onOpenNotif: () => void;
   onOpenProfileModal: () => void;
   onOpenRiwayat: () => void;
+  onOpenGuide: () => void;
   onLogout: () => void;
 }
 
@@ -30,6 +31,7 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
   onOpenNotif,
   onOpenProfileModal,
   onOpenRiwayat,
+  onOpenGuide,
   onLogout,
 }) => (
   <div>
@@ -40,6 +42,7 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
           type="button"
           onClick={onBack}
           aria-label="Kembali"
+          data-guide-exit
           className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-white active:scale-95 transition"
         >
           <ChevronLeftIcon className="w-5 h-5" />
@@ -92,6 +95,8 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
       <div className="bg-white rounded-2xl border border-slate-200 px-4 divide-y divide-slate-100 shadow-sm">
         <button
           type="button"
+          data-guide-target="account-profile"
+          data-guide-exit
           onClick={onOpenProfileModal}
           className="w-full py-3.5 flex items-center justify-between gap-2 text-left"
         >
@@ -104,6 +109,7 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
 
         <button
           type="button"
+          data-guide-exit
           onClick={onOpenRiwayat}
           className="w-full py-3.5 flex items-center justify-between gap-2 text-left"
         >
@@ -126,6 +132,18 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
           <ChevronRightIcon className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
 
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          className="w-full py-3.5 flex items-center justify-between gap-2 text-left"
+        >
+          <div>
+            <p className="text-[13.5px] font-bold text-slate-800">Panduan Pasien</p>
+            <p className="text-[11.5px] text-slate-500">Cara booking, check-in, dan pantau antrean</p>
+          </div>
+          <ChevronRightIcon className="w-4 h-4 text-slate-400 shrink-0" />
+        </button>
+
         <a
           href="tel:0215550199"
           className="w-full py-3.5 flex items-center justify-between gap-2 text-left"
@@ -140,6 +158,7 @@ export const MobileAkunTab: React.FC<MobileAkunTabProps> = ({
 
       <button
         type="button"
+        data-guide-explain-only
         onClick={onLogout}
         className="w-full h-[46px] rounded-xl bg-gradient-to-r from-rose-600 to-red-500 text-white text-[13.5px] font-bold shadow-sm active:scale-[0.99]"
       >

@@ -24,6 +24,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onS
           key={item.id}
           type="button"
           aria-label={item.label}
+          data-guide-target={item.id}
+          data-guide-exit
           aria-current={active ? 'page' : undefined}
           onClick={() => onSelectTab(item.id)}
           className={`h-[42px] rounded-full flex items-center justify-center gap-1.5 transition-all ${

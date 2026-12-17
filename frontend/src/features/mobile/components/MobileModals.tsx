@@ -3,7 +3,7 @@ import React from 'react';
 import type { PatientIdentity } from '@/features/auth/types/auth.types';
 import type { BookingQueueRecord } from '@/features/queue/types/queue.types';
 import { sanitizeDigits, todayInJakarta } from '@/features/queue/utils/patientValidation';
-import { CANCEL_REASONS, getBookingNotificationId, getStatusBadge } from '../types';
+import { CANCEL_REASONS, getBookingNotificationId, getStatusBadge, isSessionEndCancellation } from '../types';
 import { ChevronRightIcon, QrCodeSvg } from './MobileIcons';
 
 export const MobileQrZoomModal: React.FC<{
@@ -50,92 +50,113 @@ export const MobileNotificationModal: React.FC<{
   onMarkAllRead: () => void;
   onSelectBooking: (b: BookingQueueRecord) => void;
   onClose: () => void;
-}> = ({ bookings, readNotifIds, onMarkAllRead, onSelectBooking, onClose }) => (
-  <div
-    onClick={onClose}
-    className="absolute inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] flex items-start justify-center p-4 pt-14"
-  >
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="w-full max-w-[366px] bg-white rounded-3xl border border-slate-100 shadow-2xl overflow-hidden"
-    >
-      <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
-        <div>
-          <h3 className="text-[15.5px] font-extrabold text-slate-900">Notifikasi Antrean</h3>
-          <p className="text-[11.5px] text-slate-500 mt-0.5">Ketuk item untuk membuka tiket Anda</p>
-        </div>
-        <button
-          type="button"
-          onClick={onMarkAllRead}
-          className="inline-flex h-9 min-w-[108px] shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-gradient-to-r from-[#065f46] via-[#0f766e] to-[#047857] px-3 text-[11px] font-extrabold text-white shadow-sm transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-        >
-          Tandai dibaca
-        </button>
-      </div>
+}> = ({ bookings, readNotifIds, onMarkAllRead, onSelectBooking, onClose }) => {
+  const closeButton = React.useRef<HTMLButtonElement>(null);
+  const readIds = new Set(readNotifIds);
+  const unreadCount = bookings.filter((booking) => !readIds.has(getBookingNotificationId(booking))).length;
 
-      <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">
-        {bookings.length === 0 ? (
-          <div className="p-8 text-center text-[12.5px] text-slate-500">
-            Belum ada notifikasi booking saat ini.
+  React.useEffect(() => {
+    const trigger = document.activeElement;
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <div onClick={onClose} className="absolute inset-0 z-30 flex items-start justify-end p-3 pt-14">
+      <section
+        role="dialog"
+        aria-labelledby="patient-notifications-heading"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+        className="flex max-h-full w-full max-w-[390px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_30px_rgba(15,23,42,0.12)]"
+      >
+        <header className="flex shrink-0 items-center justify-between gap-2 px-4 pb-1 pt-2.5">
+          <h3 id="patient-notifications-heading" className="text-base font-bold text-slate-900">Notifikasi Antrean</h3>
+          <button
+            ref={closeButton}
+            type="button"
+            aria-label="Tutup"
+            data-guide-target="notif-close"
+            onClick={onClose}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4">
+          <div className="-mb-px inline-flex items-center gap-1.5 border-b-2 border-slate-900 pb-2.5 pt-2 text-[13px] font-semibold text-slate-900">
+            Masuk
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-slate-900 px-1.5 text-[11px] font-bold text-white">
+              {unreadCount || bookings.length}
+            </span>
           </div>
-        ) : (
-          bookings.map((b) => {
-            const isUnread = !readNotifIds.includes(getBookingNotificationId(b));
-            const isCancelled = b.bookingStatus === 'CANCELLED';
-            const isDone = b.queueStatus === 'DONE';
-            const statusTextCls = isCancelled
-              ? 'text-rose-600'
-              : isDone
-                ? 'text-slate-500'
-                : 'text-[#0d9488]';
-            const badgeLabel = b.queueStatus === 'CHECKED_IN' ? 'Check-in berhasil'
+          <button
+            type="button"
+            onClick={onMarkAllRead}
+            disabled={unreadCount === 0}
+            className="min-h-11 text-right text-[12px] font-medium text-slate-600 enabled:hover:text-slate-900 enabled:hover:underline disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-teal-700"
+          >
+            Tandai semua dibaca
+          </button>
+        </div>
+
+        <div className="min-h-0 max-h-[360px] overflow-y-auto overscroll-contain">
+          {bookings.length === 0 ? (
+            <p className="px-4 py-7 text-center text-[13px] text-slate-500">Belum ada notifikasi booking saat ini.</p>
+          ) : bookings.map((b) => {
+            const isUnread = !readIds.has(getBookingNotificationId(b));
+            const sessionEnded = isSessionEndCancellation(b);
+            const badgeLabel = sessionEnded ? 'Dibatalkan otomatis'
+              : b.queueStatus === 'CHECKED_IN' ? 'Check-in berhasil'
               : b.rescheduledAt && b.bookingStatus === 'BOOKED' ? 'Jadwal dipindahkan' : getStatusBadge(b).label;
             return (
               <button
                 key={b.id}
                 type="button"
                 onClick={() => onSelectBooking(b)}
-                className={`w-full text-left px-4 py-3.5 flex items-center gap-3 transition hover:bg-slate-50 ${
-                  isUnread ? 'bg-slate-50/70' : 'bg-white'
+                className={`flex w-full items-start gap-3 border-b border-slate-100 px-4 py-3.5 text-left transition-colors last:border-b-0 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 ${
+                  isUnread ? 'bg-[#fcfdff]' : 'bg-white'
                 }`}
               >
-                <div
-                  className={`w-12 py-1 border-r border-slate-200 pr-2 flex flex-col items-center justify-center shrink-0 ${statusTextCls}`}
-                >
-                  <span className="text-[13px] font-black leading-none">{b.queueCode}</span>
-                  <span className="text-[9px] font-bold mt-1 text-slate-400">{b.patientType}</span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[10.5px] font-bold ${statusTextCls}`}>{badgeLabel}</span>
-                    {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-[#0d9488] shrink-0" />}
-                  </div>
-                  <p className="text-[13px] font-bold text-slate-900 truncate mt-1">
-                    {b.polyclinicName} ({b.roomNumber})
-                  </p>
-                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                    {b.doctorName} • {b.visitDate} ({b.sessionName})
-                  </p>
-                </div>
-                <ChevronRightIcon className="w-4 h-4 text-slate-400 shrink-0" />
+                <span aria-hidden="true" className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border border-teal-200 bg-teal-600 text-xs font-bold tracking-wide text-white">
+                  RS
+                  {isUnread && <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] leading-[1.4] text-slate-700">
+                    <strong className="font-semibold text-slate-900">{b.queueCode}</strong> · {badgeLabel}
+                  </span>
+                  <span className="mt-1 block text-[11.5px] leading-relaxed text-slate-600">
+                    {b.polyclinicName} · {b.roomNumber} · {b.doctorName} · {b.visitDate} ({b.sessionName})
+                  </span>
+                  {sessionEnded && (
+                    <span className="mt-1 block text-[12px] leading-relaxed text-slate-700">
+                      Sesi praktik sudah selesai. Pilih jadwal baru untuk melanjutkan.
+                      <span className="mt-1 block font-bold text-teal-700">Booking Lagi</span>
+                    </span>
+                  )}
+                </span>
+                <span className="flex shrink-0 flex-col items-center gap-1.5 pt-1">
+                  {isUnread && <span className="h-[7px] w-[7px] rounded-full bg-indigo-500" aria-label="Belum dibaca" />}
+                  <ChevronRightIcon className="h-3.5 w-3.5 text-slate-400" />
+                </span>
               </button>
             );
-          })
-        )}
-      </div>
-
-      <div className="p-3 bg-white border-t border-slate-100">
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12.5px] font-bold transition"
-        >
-          Tutup
-        </button>
-      </div>
+          })}
+        </div>
+      </section>
     </div>
-  </div>
-);
+  );
+};
 
 export const MobileCancelBookingModal: React.FC<{
   target: BookingQueueRecord;
@@ -256,7 +277,7 @@ export const MobileProfileModal: React.FC<{
           />
         </div>
         <div>
-          <label htmlFor="profile-phone" className="block text-[11.5px] font-bold text-slate-600 mb-1">Nomor Telepon</label>
+          <label htmlFor="profile-phone" className="block text-[11.5px] font-bold text-slate-600 mb-1">WhatsApp (opsional)</label>
           <input
             id="profile-phone"
             type="tel"
@@ -332,6 +353,7 @@ export const MobileProfileModal: React.FC<{
         </button>
         <button
           type="submit"
+          data-guide-explain-only
           disabled={saving}
           className="h-10 rounded-xl bg-gradient-to-r from-[#065f46] via-[#0d9488] to-[#10b981] text-white text-[12.5px] font-bold"
         >

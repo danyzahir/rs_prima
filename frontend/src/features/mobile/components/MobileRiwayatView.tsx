@@ -43,7 +43,7 @@ export const MobileRiwayatView: React.FC<MobileRiwayatViewProps> = ({
     />
 
     <div className="px-4 pt-4 space-y-3.5">
-      <div className="bg-white rounded-xl p-1 border border-slate-200 grid grid-cols-3 gap-1">
+      <div data-guide-target="history-filters" className="bg-white rounded-xl p-1 border border-slate-200 grid grid-cols-3 gap-1">
         {([
           { key: 'ALL', label: `Semua (${totalCount})` },
           { key: 'AKTIF', label: `Aktif (${activeCount})` },

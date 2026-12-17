@@ -39,6 +39,7 @@ export const MobileBerandaTab: React.FC<MobileBerandaTabProps> = ({
         type="button"
         onClick={onOpenNotif}
         aria-label="Notifikasi Antrean"
+        data-guide-target="notifikasi"
         className="relative w-9 h-9 rounded-full hover:bg-white/80 flex items-center justify-center text-slate-700 active:scale-95 transition"
       >
         <BellIcon className="w-5 h-5" />

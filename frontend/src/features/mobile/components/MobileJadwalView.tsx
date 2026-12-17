@@ -90,6 +90,7 @@ export function MobileJadwalView({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Cari dokter atau poli"
+            data-guide-target="schedule-search"
             placeholder="Cari dokter atau poli"
             className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-teal-700 focus:outline-none"
           />

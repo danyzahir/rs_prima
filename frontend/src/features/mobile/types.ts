@@ -4,7 +4,12 @@ import { isCheckInExpired } from '@/features/queue/utils/patientValidation';
 export type MobileTab = 'beranda' | 'booking' | 'akun';
 export type SubView = 'main' | 'layanan' | 'jadwal' | 'riwayat' | 'antrean';
 
+export function isSessionEndCancellation(booking: BookingQueueRecord): boolean {
+  return booking.bookingStatus === 'CANCELLED' && booking.cancellationReason === 'Sesi praktik sudah berakhir.';
+}
+
 export function getBookingNotificationId(booking: BookingQueueRecord): string {
+  if (isSessionEndCancellation(booking)) return `${booking.id}:session-ended`;
   if (booking.bookingStatus === 'CANCELLED') return `${booking.id}:cancelled`;
   if (booking.queueStatus === 'CALLED') return `${booking.id}:called:${booking.callCount}`;
   if (booking.bookingStatus === 'CONFIRMED') return `${booking.id}:check-in`;
@@ -59,7 +64,7 @@ export function getStatusBadge(b: BookingQueueRecord): { label: string; cls: str
     };
   }
   if (b.bookingStatus === 'BOOKED' && isCheckInExpired(b)) {
-    return { label: 'Jadwal Terlewat', cls: 'bg-amber-100 text-amber-900' };
+    return { label: 'Check-In Ditutup', cls: 'bg-amber-100 text-amber-900' };
   }
   return {
     label: 'Dalam Antrean',

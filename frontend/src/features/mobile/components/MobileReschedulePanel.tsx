@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 import type { BookingRescheduleOffer } from '@/features/queue/types/queue.types';
-import { toDisplayDate } from '@/features/queue/utils/patientValidation';
+import { formatJakartaTime, toDisplayDate } from '@/features/queue/utils/patientValidation';
 
 export function MobileReschedulePanel({ bookingId }: { bookingId: string }) {
   const { previewReschedule, confirmReschedule } = useQueueStore();
@@ -45,8 +45,8 @@ export function MobileReschedulePanel({ bookingId }: { bookingId: string }) {
           <div>
             <p className="text-xs font-semibold text-slate-700">Jadwal berikutnya</p>
             <p className="mt-1 text-sm font-bold text-slate-900">
-              <time dateTime={`${offer.visitDate}T${offer.practiceStart}+07:00`}>
-                {toDisplayDate(offer.visitDate)} pukul {offer.practiceStart} WIB
+              <time dateTime={offer.checkInOpensAt === undefined ? `${offer.visitDate}T${offer.practiceStart}+07:00` : new Date(offer.checkInOpensAt).toISOString()}>
+                {toDisplayDate(offer.visitDate)} · Check-in mulai pukul {offer.checkInOpensAt === undefined ? `${offer.practiceStart} WIB` : formatJakartaTime(offer.checkInOpensAt)}
               </time>
             </p>
             <p className="mt-1 text-xs text-slate-700">Nomor antrean akan diperbarui. QR tiket tetap sama.</p>

@@ -22,6 +22,7 @@ export const MobileTopHeader: React.FC<MobileTopHeaderProps> = ({
         type="button"
         onClick={onBack}
         aria-label="Kembali"
+        data-guide-exit
         className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 shrink-0 active:scale-95 transition"
       >
         <ChevronLeftIcon className="w-5 h-5" />

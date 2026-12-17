@@ -6,7 +6,7 @@ import type {
   PolyclinicItem,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { formatJakartaTime, toDisplayDate, toInputDate } from '@/features/queue/utils/patientValidation';
+import { toDisplayDate, toInputDate } from '@/features/queue/utils/patientValidation';
 import { ChevronLeftIcon, ChevronRightIcon } from './MobileIcons';
 import { MobileTopHeader } from './MobileTopHeader';
 
@@ -31,7 +31,6 @@ interface MobileBookingTabProps {
   sessionName: SessionName;
   onChangeSessionName: (s: SessionName) => void;
   selectedTimeRange?: string;
-  bookingClosesAt?: number;
   complaint: string;
   onChangeComplaint: (c: string) => void;
   remainingQuota: number;
@@ -61,7 +60,6 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
   sessionName,
   onChangeSessionName,
   selectedTimeRange,
-  bookingClosesAt,
   complaint,
   onChangeComplaint,
   remainingQuota,
@@ -148,7 +146,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div data-guide-target="booking-schedule" className="grid grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="booking-date" className="block text-[12px] font-bold text-slate-800 mb-1">
                 Tanggal Kunjungan *
@@ -179,9 +177,6 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
           </div>
 
           {selectedTimeRange && <p className="text-xs font-semibold text-[#065f46]">Jam praktik {selectedTimeRange}</p>}
-          {bookingClosesAt !== undefined && (
-            <p className="text-xs text-slate-600">Booking sebelum {formatJakartaTime(bookingClosesAt)}</p>
-          )}
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -263,6 +258,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
             <button
               type="button"
               onClick={onBack}
+              data-guide-exit
               className="h-11 rounded-xl border border-slate-300 bg-white text-[13px] font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
             >
               <ChevronLeftIcon className="w-4 h-4 text-slate-600" />
@@ -270,6 +266,7 @@ export const MobileBookingTab: React.FC<MobileBookingTabProps> = ({
             </button>
             <button
               type="submit"
+              data-guide-explain-only
               disabled={saving || !!bookingUnavailable}
               className="h-11 rounded-xl bg-gradient-to-r from-[#065f46] via-[#0d9488] to-[#10b981] text-white text-[13px] font-bold shadow-sm inline-flex items-center justify-center gap-1.5 active:scale-[0.98] disabled:opacity-50"
             >

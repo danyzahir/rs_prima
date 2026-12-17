@@ -23,12 +23,15 @@ import {
   MobileProfileModal,
   MobileQrZoomModal,
 } from '@/features/mobile/components/MobileModals';
+import { MobilePatientGuide } from '@/features/mobile/components/MobilePatientGuide';
+import { patientGuideSteps, type PatientGuideView } from '@/features/mobile/patientGuideSteps';
 import { MobileRiwayatView } from '@/features/mobile/components/MobileRiwayatView';
 import { MobileTopHeader } from '@/features/mobile/components/MobileTopHeader';
 import {
   CANCEL_REASONS,
   getBookingNotificationId,
   getInitials,
+  isSessionEndCancellation,
   type MobileTab,
   type SubView,
 } from '@/features/mobile/types';
@@ -38,10 +41,22 @@ import type {
   PatientCategoryType,
   SessionName,
 } from '@/features/queue/types/queue.types';
-import { BOOKING_CLOSED_MESSAGE, addDaysToInputDate, isBookingClosed, todayInJakarta, toDisplayDate, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
+import { BOOKING_CLOSED_MESSAGE, addDaysToInputDate, formatJakartaTime, isBookingClosed, todayInJakarta, toDisplayDate, toInputDate, validateNik, validatePhone } from '@/features/queue/utils/patientValidation';
 import { ApiError, apiRequest } from '@/lib/apiClient';
 
 const emptyIdentity: PatientIdentity = { nik: '', birthDate: '', gender: '', phone: '', address: '' };
+const sessionFallbackStart: Record<SessionName, string> = { PAGI: '00:00', SIANG: '12:00', SORE: '16:00' };
+
+function compareVisitOrder(first: BookingQueueRecord, second: BookingQueueRecord, today: string) {
+  const firstDate = toInputDate(first.visitDate);
+  const secondDate = toInputDate(second.visitDate);
+  return Number(firstDate < today) - Number(secondDate < today) ||
+    firstDate.localeCompare(secondDate) ||
+    (first.practiceStart || sessionFallbackStart[first.sessionName]).localeCompare(
+      second.practiceStart || sessionFallbackStart[second.sessionName],
+    ) ||
+    first.queueNumber - second.queueNumber;
+}
 
 function readStoredNotifications(key: string): string[] {
   try {
@@ -74,6 +89,9 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   const scrollArea = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState(initialUser);
   const [savingBooking, setSavingBooking] = useState(false);
+  const guideStorageKey = `rs-prima:patient-tour-v4:${initialUser.uid}`;
+  const [guideStep, setGuideStep] = useState<number | null>(null);
+  const currentGuide = guideStep === null ? null : patientGuideSteps[guideStep];
 
   const [riwayatFilter, setRiwayatFilter] = useState<'ALL' | 'AKTIF' | 'SELESAI'>('ALL');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
@@ -105,6 +123,23 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   const [savingProfile, setSavingProfile] = useState(false);
   const identity = session.patientIdentity;
   const needsSchedules = tab === 'booking' || subView === 'jadwal';
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(guideStorageKey) !== 'seen') setGuideStep(0);
+    } catch {
+      setGuideStep(0);
+    }
+  }, [guideStorageKey]);
+
+  function closeGuide() {
+    setGuideStep(null);
+    try {
+      window.localStorage.setItem(guideStorageKey, 'seen');
+    } catch {
+      // The guide can still be dismissed when browser storage is unavailable.
+    }
+  }
 
   useEffect(() => {
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
@@ -146,9 +181,10 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   const visitInputDate = toInputDate(visitDate);
   const today = todayInJakarta();
   const weekEnd = addDaysToInputDate(today, 6);
-  const scheduledDoctors = new Set(schedules.filter((s) => s.isActive &&
+  const matchingSchedules = schedules.filter((s) => s.isActive &&
     s.polyclinicName === selectedPoli?.name && toInputDate(s.practiceDate) === visitInputDate &&
-    s.sessionName === sessionName).map((s) => s.doctorInitials));
+    s.sessionName === sessionName);
+  const scheduledDoctors = new Set(matchingSchedules.map((s) => s.doctorInitials));
   const doctorsForPoli = doctors.filter((d) => d.polyclinicId === selectedPoli?.id && scheduledDoctors.has(d.initials));
   const selectedDoctor =
     doctorsForPoli.find((d) => d.initials === doctorInitials) || doctorsForPoli[0] || null;
@@ -159,8 +195,9 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   }).sort((a, b) => toInputDate(a.practiceDate).localeCompare(toInputDate(b.practiceDate)) || a.timeRange.localeCompare(b.timeRange));
 
   const activeBookings = useMemo(
-    () => bookings.filter((b) => b.bookingStatus !== 'CANCELLED' && b.queueStatus !== 'DONE'),
-    [bookings],
+    () => bookings.filter((b) => b.bookingStatus !== 'CANCELLED' && b.queueStatus !== 'DONE')
+      .sort((first, second) => compareVisitOrder(first, second, today)),
+    [bookings, today],
   );
 
   const unreadNotifCount = useMemo(
@@ -174,12 +211,16 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
     for (const booking of bookings) {
       const before = previous.get(booking.id);
       if (!before) continue;
-      if (booking.queueStatus === 'CALLED' && (before.queueStatus !== 'CALLED' || before.callCount !== booking.callCount)) {
+      if (isSessionEndCancellation(booking) && before.bookingStatus !== 'CANCELLED') {
+        showToast(`Antrean ${booking.queueCode} dibatalkan karena sesi praktik sudah selesai. Buka Notifikasi untuk booking lagi.`,
+          { module: 'Booking Dibatalkan', tone: 'warning' });
+      } else if (booking.queueStatus === 'CALLED' && (before.queueStatus !== 'CALLED' || before.callCount !== booking.callCount)) {
         showToast(`Antrean ${booking.queueCode} dipanggil. Silakan menuju ${booking.roomNumber}.`, { module: 'Panggilan Antrean' });
       } else if (before.bookingStatus === 'BOOKED' && booking.bookingStatus === 'CONFIRMED') {
         showToast(`Check-in berhasil untuk antrean ${booking.queueCode}.`, { module: 'Check-In' });
       } else if (booking.bookingStatus === 'BOOKED' && booking.rescheduledAt && before.rescheduledAt !== booking.rescheduledAt) {
-        showToast(`Jadwal antrean ${booking.queueCode} dipindah ke ${toDisplayDate(booking.visitDate)} pukul ${booking.practiceStart} WIB.`,
+        const arrival = booking.checkInOpensAt === undefined ? `${booking.practiceStart} WIB` : formatJakartaTime(booking.checkInOpensAt);
+        showToast(`Jadwal antrean ${booking.queueCode} dipindah ke ${toDisplayDate(booking.visitDate)}. Check-in mulai pukul ${arrival}.`,
           { module: 'Jadwal Dipindahkan', tone: 'warning' });
       }
     }
@@ -196,16 +237,20 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
 
   const filteredRiwayat = useMemo(() => {
     if (riwayatFilter === 'AKTIF') {
-      return bookings.filter((b) => b.bookingStatus !== 'CANCELLED' && b.queueStatus !== 'DONE');
+      return activeBookings;
     }
     if (riwayatFilter === 'SELESAI') {
       return bookings.filter((b) => b.bookingStatus === 'CANCELLED' || b.queueStatus === 'DONE');
     }
     return bookings;
-  }, [bookings, riwayatFilter]);
+  }, [activeBookings, bookings, riwayatFilter]);
 
-  const selectedSchedule = selectedScheduleUid ? schedules.find((item) => item.id === selectedScheduleUid) : undefined;
   const quota = getQuotaStats(patientType, selectedDoctor?.initials ?? '', visitDate, sessionName, selectedScheduleUid);
+  const doctorSchedules = matchingSchedules.filter((schedule) => schedule.doctorInitials === selectedDoctor?.initials);
+  const slotUid = selectedScheduleUid ?? quota.scheduleUid;
+  const selectedSchedule = slotUid
+    ? doctorSchedules.find((schedule) => schedule.id === slotUid)
+    : doctorSchedules.sort((a, b) => a.timeRange.localeCompare(b.timeRange))[0];
   const bookingClosed = visitInputDate < today || isBookingClosed(selectedSchedule?.bookingClosesAt ?? quota.bookingClosesAt);
   function alreadyBooked(doctor: string, date: string, session: SessionName) {
     return bookings.some((booking) => booking.bookingStatus !== 'CANCELLED' &&
@@ -213,7 +258,9 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   }
   const scheduleNotice = scheduleStatus === 'loading' ? 'Memuat jadwal praktik…'
     : scheduleStatus === 'error' ? 'Jadwal gagal dimuat. Buka kembali halaman untuk mencoba lagi.' : null;
-  const bookingUnavailable = scheduleNotice ?? (selectedScheduleUid && !selectedSchedule
+  const bookingUnavailable = scheduleNotice ?? (visitInputDate && visitInputDate < today
+    ? 'Tanggal kunjungan sudah lewat. Pilih hari ini atau tanggal berikutnya.'
+    : slotUid && !selectedSchedule
     ? 'Jadwal yang dipilih sudah berubah. Pilih ulang dari Jadwal Dokter.'
     : !selectedDoctor
     ? 'Belum ada jadwal dokter untuk poliklinik, tanggal, dan sesi yang dipilih.'
@@ -241,7 +288,57 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
     if (next === 'booking') setFormError(null);
   }
 
+  function showGuideView(view: PatientGuideView) {
+    setNotifOpen(view === 'notifications');
+    setProfileModalOpen(false);
+
+    switch (view) {
+      case 'booking': openTab('booking'); break;
+      case 'ticket':
+        setSelectedTicketId(null);
+        openTab('beranda', 'antrean');
+        break;
+      case 'history':
+        setRiwayatFilter('ALL');
+        openTab('beranda', 'riwayat');
+        break;
+      case 'schedule': openTab('beranda', 'jadwal'); break;
+      case 'services': openTab('beranda', 'layanan'); break;
+      case 'account': openTab('akun'); break;
+      default: openTab('beranda');
+    }
+  }
+
+  function showGuideStep(index: number) {
+    const step = patientGuideSteps[index];
+    if (!step) {
+      closeGuide();
+      showGuideView('home');
+      return;
+    }
+    if (step.view !== currentGuide?.view) showGuideView(step.view);
+    setGuideStep(index);
+  }
+
+  function handleTourClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (guideStep === null || !currentGuide || !(event.target instanceof Element)) return;
+    const control = event.target.closest<HTMLElement>('button, a');
+    if (!control) return;
+    const target = control.dataset.guideTarget;
+    if (currentGuide.action && target === currentGuide.target) {
+      event.preventDefault();
+      event.stopPropagation();
+      showGuideStep(guideStep + 1);
+    } else if (control.hasAttribute('data-guide-explain-only')) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (control.hasAttribute('data-guide-exit')) {
+      closeGuide();
+    }
+  }
+
   function bookSchedule(poliId: number, schedule: MasterScheduleRecord) {
+    if (currentGuide) closeGuide();
     openTab('booking');
     setPolyclinicId(poliId);
     setDoctorInitials(schedule.doctorInitials);
@@ -261,11 +358,30 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
   }
 
   function openBookingFromNotif(b: BookingQueueRecord) {
+    if (currentGuide) closeGuide();
     markNotificationsRead([getBookingNotificationId(b)]);
-    setSelectedTicketId(b.id);
     setNotifOpen(false);
+    if (isSessionEndCancellation(b)) {
+      rebook(b);
+      return;
+    }
+    setSelectedTicketId(b.id);
     setTab('beranda');
     setSubView('antrean');
+  }
+
+  function rebook(b: BookingQueueRecord) {
+    if (currentGuide) closeGuide();
+    setPolyclinicId(b.polyclinicId);
+    setDoctorInitials(b.doctorInitials);
+    if (isSessionEndCancellation(b)) {
+      setSelectedScheduleUid(undefined);
+      setVisitDate(toDisplayDate(todayInJakarta()));
+      setSessionName(b.sessionName);
+      setPatientType(b.patientType);
+      setComplaint('');
+    }
+    openTab('booking');
   }
 
   function openProfile() {
@@ -280,6 +396,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
 
   async function handleConfirmBooking(e: React.FormEvent) {
     e.preventDefault();
+    if (currentGuide) return;
     if (savingBooking) return;
     setFormError(null);
     if (bookingUnavailable || !selectedPoli || !selectedDoctor) {
@@ -295,7 +412,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
     }
     setSavingBooking(true);
     try {
-      const created = await createBooking({
+      await createBooking({
         patientType,
         useAccount: true,
         accountUid: session.uid,
@@ -303,11 +420,11 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
         doctorInitials: selectedDoctor.initials,
         visitDate,
         sessionName,
-        scheduleUid: selectedScheduleUid,
+        scheduleUid: selectedSchedule?.id,
         practiceStart: selectedSchedule?.timeRange.slice(0, 5),
         complaint: complaint.trim(),
       });
-      setSelectedTicketId(created.id);
+      setSelectedTicketId(null);
       setComplaint('');
       setTab('beranda');
       setSubView('antrean');
@@ -321,6 +438,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (currentGuide) return;
     if (savingProfile) return;
     setProfNotice(null);
     const cleanName = profName.trim();
@@ -333,7 +451,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
       return;
     }
     if (editingIdentity) {
-      const identityError = validateNik(profileIdentity.nik) || validatePhone(profileIdentity.phone);
+      const identityError = validateNik(profileIdentity.nik) || validatePhone(profileIdentity.phone, { optional: true });
       if (identityError) {
         setProfNotice(identityError);
         return;
@@ -386,8 +504,8 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
 
   return (
     <div className="h-dvh bg-slate-200/80 flex justify-center sm:py-6">
-      <div className="relative h-full w-full max-w-[420px] sm:max-h-[860px] bg-[#f4f7f6] sm:rounded-[38px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl flex flex-col overflow-hidden">
-        <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div onClickCapture={handleTourClick} className="relative h-full w-full max-w-[420px] sm:max-h-[860px] bg-[#f4f7f6] sm:rounded-[38px] sm:border-[8px] sm:border-slate-900 sm:shadow-2xl flex flex-col overflow-hidden">
+        <div ref={scrollArea} data-patient-content className="min-h-0 flex-1 overflow-y-auto pb-4">
           {queueStatus === 'error' && (
             <div className="px-4 pt-3"><AlertBanner tone="error">Data antrean gagal dimuat. Sistem akan mencoba lagi secara otomatis.</AlertBanner></div>
           )}
@@ -409,7 +527,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
             <MobileJadwalView
               dateRange={`${toDisplayDate(today)} – ${toDisplayDate(weekEnd)}`}
               unreadNotifCount={unreadNotifCount}
-              onBack={() => setSubView('main')}
+              onBack={() => openTab('beranda')}
               onOpenNotif={() => setNotifOpen(true)}
               schedules={weekSchedules}
               scheduleNotice={scheduleNotice}
@@ -423,7 +541,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
             <MobileRiwayatView
               displayName={displayName}
               unreadNotifCount={unreadNotifCount}
-              onBack={() => setSubView('main')}
+              onBack={() => openTab('beranda')}
               onOpenNotif={() => setNotifOpen(true)}
               riwayatFilter={riwayatFilter}
               onChangeFilter={setRiwayatFilter}
@@ -432,15 +550,12 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
               filteredRiwayat={filteredRiwayat}
               onCancelTarget={setCancelTarget}
               onViewTicket={(b) => {
+                if (currentGuide) closeGuide();
                 setSelectedTicketId(b.id);
                 setTab('beranda');
                 setSubView('antrean');
               }}
-              onRebook={(b) => {
-                setPolyclinicId(b.polyclinicId);
-                setDoctorInitials(b.doctorInitials);
-                openTab('booking');
-              }}
+              onRebook={rebook}
             />
           )}
 
@@ -493,7 +608,6 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
                 if (next !== sessionName) setSelectedScheduleUid(undefined);
               }}
               selectedTimeRange={selectedSchedule?.timeRange}
-              bookingClosesAt={selectedSchedule?.bookingClosesAt ?? quota.bookingClosesAt}
               complaint={complaint}
               onChangeComplaint={(value) => {
                 setComplaint(value);
@@ -539,12 +653,25 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
               onOpenNotif={() => setNotifOpen(true)}
               onOpenProfileModal={openProfile}
               onOpenRiwayat={() => setSubView('riwayat')}
+              onOpenGuide={() => {
+                showGuideStep(0);
+              }}
               onLogout={handleLogout}
             />
           )}
         </div>
 
-        <MobileBottomNav activeTab={tab} onSelectTab={(next) => openTab(next)} />
+        <MobileBottomNav activeTab={tab} onSelectTab={openTab} />
+
+        {guideStep !== null && !qrZoomTicketId && !cancelTarget && (
+          <MobilePatientGuide
+            key={guideStep}
+            index={guideStep}
+            onClose={closeGuide}
+            onContinue={() => showGuideStep(guideStep + 1)}
+            onPrevious={() => showGuideStep(guideStep - 1)}
+          />
+        )}
 
         {qrTicket && qrZoomTicketId === qrTicket.id && (
           <MobileQrZoomModal ticket={qrTicket} onClose={() => setQrZoomTicketId(null)} />
@@ -556,7 +683,10 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
             readNotifIds={readNotifIds}
             onMarkAllRead={() => markNotificationsRead(bookings.map(getBookingNotificationId))}
             onSelectBooking={openBookingFromNotif}
-            onClose={() => setNotifOpen(false)}
+            onClose={() => {
+              if (currentGuide?.view === 'notifications') closeGuide();
+              setNotifOpen(false);
+            }}
           />
         )}
 
@@ -566,6 +696,7 @@ function MobileUserPortalContent({ initialUser, refreshSession }: { initialUser:
             cancelReason={cancelReason}
             onChangeReason={setCancelReason}
             onConfirm={async () => {
+              if (currentGuide) return;
               if (await cancelBooking(cancelTarget.id, cancelReason)) setCancelTarget(null);
             }}
             onClose={() => setCancelTarget(null)}

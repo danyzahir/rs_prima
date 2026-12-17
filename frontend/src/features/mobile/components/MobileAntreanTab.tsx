@@ -1,7 +1,7 @@
 import React from 'react';
 import { Button } from '@/components/ui';
 import type { BookingQueueRecord, QueueStatus } from '@/features/queue/types/queue.types';
-import { formatJakartaTime, isCheckInExpired } from '@/features/queue/utils/patientValidation';
+import { formatJakartaClock, formatJakartaTime, isCheckInExpired } from '@/features/queue/utils/patientValidation';
 import { QrCodeSvg } from './MobileIcons';
 import { MobileBookingStatusBadge } from './MobileBookingStatusBadge';
 import { MobileTopHeader } from './MobileTopHeader';
@@ -101,7 +101,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
     <div className="px-4 pt-4 space-y-3.5">
       {!activeTicket ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-sm">
-          <p className="text-[14px] font-bold text-slate-800">Belum Ada Tiket Antrean</p>
+          <p data-guide-target="ticket-summary" className="text-[14px] font-bold text-slate-800">Belum Ada Tiket Antrean</p>
           <p className="text-[12px] text-slate-500 mt-1">
             Buat booking poliklinik terlebih dahulu untuk mendapatkan nomor antrean QR.
           </p>
@@ -116,7 +116,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
       ) : (
         <>
           <div className="rounded-2xl bg-gradient-to-br from-[#064e3b] via-[#0d7a6f] to-[#2dd4bf] p-4 text-white shadow-md">
-            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+            <div data-guide-target="ticket-summary" className="flex items-center justify-between gap-2 text-[11px] font-semibold">
               <span className="text-teal-100 tracking-wide">NOMOR ANTREAN ANDA</span>
               <span className="text-emerald-50 font-mono">{activeTicket.bookingCode}</span>
             </div>
@@ -156,7 +156,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
             {activeTicket.rescheduledAt && activeTicket.bookingStatus === 'BOOKED' && !isCheckInExpired(activeTicket) && (
               <p className="text-[12.5px] font-semibold text-amber-800">
-                Jadwal dipindahkan karena jam praktik sebelumnya sudah lewat. Gunakan jadwal dan nomor antrean pada tiket ini.
+                Jadwal dipindahkan karena batas check-in sebelumnya sudah lewat. Gunakan jadwal dan nomor antrean pada tiket ini.
               </p>
             )}
             {activeTicket.identityPending && activeTicket.bookingStatus === 'BOOKED' && (
@@ -180,8 +180,11 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
               )}
               {activeTicket.bookingStatus === 'BOOKED' && activeTicket.checkInClosesAt !== undefined && (
                 <div className="py-2.5 flex justify-between gap-2">
-                  <span className="text-slate-500">Check-in sebelum</span>
-                  <span className="font-bold text-slate-800 text-right">{formatJakartaTime(activeTicket.checkInClosesAt)}</span>
+                  <span className="text-slate-500">{activeTicket.checkInOpensAt === undefined ? 'Check-in sebelum' : 'Jam datang & check-in'}</span>
+                  <span className="font-bold text-slate-800 text-right">
+                    {activeTicket.checkInOpensAt !== undefined && `${formatJakartaClock(activeTicket.checkInOpensAt)} – `}
+                    {formatJakartaTime(activeTicket.checkInClosesAt)}
+                  </span>
                 </div>
               )}
               <div className="py-2.5 flex justify-between gap-2">
@@ -220,6 +223,7 @@ export const MobileAntreanTab: React.FC<MobileAntreanTabProps> = ({
               )}
               <button
                 type="button"
+                data-guide-target="ticket-history"
                 onClick={onOpenRiwayat}
                 className="w-full h-10 rounded-xl bg-gradient-to-r from-[#065f46] via-[#0d9488] to-[#10b981] text-white text-[13px] font-bold shadow-sm"
               >

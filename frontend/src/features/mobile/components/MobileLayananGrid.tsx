@@ -23,7 +23,7 @@ export function MobileLayananGrid({ onOpenTab, expanded = false }: MobileLayanan
   const detailClass = `mt-0.5 leading-tight text-slate-600 ${expanded ? 'text-xs' : 'text-[9.5px]'}`;
 
   return (
-    <nav aria-label="Menu layanan" className={expanded ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-4 gap-2'}>
+    <nav aria-label="Menu layanan" data-guide-target={expanded ? 'services-grid' : undefined} className={expanded ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-4 gap-2'}>
       <button
         type="button"
         onClick={() => onOpenTab('booking')}
