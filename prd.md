@@ -2,6 +2,8 @@
 
 Dokumen ini menjelaskan cara kerja sistem booking dan antrean rawat jalan RS Prima. Gunakan sebagai acuan saat menambah fitur, mengecek laporan bug, atau menyamakan desain web dengan prototipe FigCraft.
 
+[Repositori RS Prima di GitHub](https://github.com/danyzahir/rs_prima) · [README proyek](README.md)
+
 ## 1. Tujuan produk
 
 Pasien bisa memilih jadwal praktik, mendapat tiket, dan mengetahui kapan harus datang. Petugas loket bisa mencatat kedatangan dengan scan QR. Perawat bisa memanggil pasien sesuai penugasan poli. Admin mengelola jadwal dan kuota dari satu sumber data yang juga dipakai beranda dan portal pasien.
@@ -71,14 +73,12 @@ Status booking dan status antrean disimpan sebagai dua kolom untuk mewakili kead
 | Petugas menandai Masuk Poli | `CONFIRMED` | `DONE` |
 | Tiket dibatalkan | `CANCELLED` | `SKIPPED` |
 
-## 6. Sumber data, pembaruan, dan arsitektur
+## 6. Sumber data, pembaruan, dan akses
 
 - **Beranda publik.** Jadwal tujuh hari memakai data admin. Angka dokter aktif dan poli aktif dihitung dari Master Data, sehingga poli aktif yang belum punya sesi tetap masuk hitungan statistik.
 - **Dashboard admin.** Tren dan kunjungan memakai status antrean. Kartu kuota memakai ringkasan UMUM, VIP, dan sisa slot dari jadwal aktif mulai hari ini. Ringkasan kuota ikut dalam request antrean yang sudah ada.
 - **Portal, dashboard, dan TV.** Tampilan diperbarui dengan HTTP polling sekitar lima detik saat tab aktif. Polling berhenti sementara ketika tab disembunyikan. Sebagian tampilan yang jarang berubah menggunakan interval lebih panjang.
 - **Privasi dan akses.** QR hanya membawa kode booking. Data identitas tetap di backend dan akses endpoint mengikuti peran pengguna. Penugasan poli menentukan antrean yang diterima akun perawat. Jadwal publik hanya mengirim data layanan yang diperlukan untuk beranda.
-- **Backend.** Go, Gin, PostgreSQL, dan pgx dengan SQL langsung. Rute ada di `backend/internal/delivery/http`, aturan inti di `backend/internal/domain`, alur autentikasi di `backend/internal/usecase`, dan operasi data di `backend/internal/repository/postgres`. Migrasi bernomor dijalankan saat API menyala.
-- **Frontend.** Next.js App Router, React, TypeScript, dan Tailwind CSS. Halaman ada di `frontend/src/app`, komponen per fitur di `frontend/src/features`, dan pembungkus API di `frontend/src/lib/apiClient.ts`. Next.js meneruskan `/api/v1/*` ke layanan Go.
 
 ## 7. Kriteria penerimaan
 
@@ -109,6 +109,118 @@ npm run start
 ```
 
 Buka [web lokal](http://localhost:3000/). Untuk pengecekan kode, jalankan `go test ./...` dari folder backend dan `npm run typecheck` dari folder frontend.
+
+### Struktur frontend
+
+Frontend memakai Next.js App Router, React, TypeScript, dan Tailwind CSS. Direktori `(dashboard)` mengelompokkan halaman staf dalam satu layout. Nama grup itu tidak ikut menjadi bagian URL.
+
+```text
+rs-prima-app/frontend/
+├── package.json                                    # Dependensi dan skrip npm
+├── next.config.ts                                  # Meneruskan /api/v1 ke backend
+├── public/images/                                  # Gambar layanan dan aset publik
+└── src/
+    ├── app/
+    │   ├── layout.tsx                              # Kerangka global aplikasi
+    │   ├── globals.css                             # Gaya global
+    │   ├── page.tsx                                # Beranda publik
+    │   ├── login/page.tsx                          # Halaman masuk
+    │   ├── register/page.tsx                       # Halaman daftar pasien
+    │   ├── user/page.tsx                           # Portal pasien dan navigasi tab
+    │   └── (dashboard)/
+    │       ├── layout.tsx                          # Layout dan provider untuk halaman staf
+    │       ├── admin/
+    │       │   ├── dashboard/page.tsx               # Grafik dan ringkasan kuota
+    │       │   └── jadwal/page.tsx                  # Kalender dan pengaturan kuota
+    │       ├── loket/
+    │       │   ├── booking/page.tsx                 # Form booking dari loket
+    │       │   ├── checkin/page.tsx                 # Pencarian dan konfirmasi tiket
+    │       │   └── scan/page.tsx                    # Pemindaian QR tiket
+    │       └── antrean/
+    │           ├── tts/page.tsx                     # Pemanggilan dan pengaturan suara
+    │           ├── log/page.tsx                     # Ringkasan panggilan per tiket
+    │           └── tv/
+    │               ├── page.tsx                    # Panel display TV
+    │               └── display/page.tsx           # Tampilan khusus layar TV
+    ├── components/
+    │   ├── layout/DashboardShell.tsx                # Sidebar dan kerangka dashboard
+    │   └── ui/DatePicker.tsx                        # Pemilih tanggal bersama
+    ├── features/
+    │   ├── admin/store/AdminContext.tsx             # Data dan aksi admin
+    │   ├── auth/api/authApi.ts                      # Request login dan akun
+    │   ├── landing/PublicPracticeSchedule.tsx       # Jadwal praktik dari API publik
+    │   ├── mobile/
+    │   │   ├── components/MobileBookingTab.tsx      # Form pilih jadwal dan buat booking
+    │   │   ├── components/MobileAntreanTab.tsx      # Tiket dan status kunjungan
+    │   │   └── patientGuideSteps.ts                 # Isi langkah panduan pasien
+    │   └── queue/
+    │       ├── store/QueueContext.tsx                # State dan aksi booking serta antrean
+    │       └── services/ttsService.ts               # Pengumuman lewat Web Speech API
+    ├── lib/
+    │   ├── apiClient.ts                             # Klien HTTP dan penanganan error API
+    │   └── useVisiblePolling.ts                     # Polling dengan memperhatikan visibilitas tab
+    ├── styles/admin.css                             # Gaya dashboard dan kalender admin
+    └── types/svg-maps.d.ts                          # Deklarasi tipe untuk paket peta
+```
+
+Contohnya, saat pasien mengirim form booking, `MobileBookingTab.tsx` menjalankan aksi dari portal pasien. `QueueContext.tsx` mengirim request melalui `apiClient.ts`. Hasil dari API dipakai untuk memperbarui data tiket di portal.
+
+### Struktur backend
+
+Backend memakai Go, Gin, dan PostgreSQL. `cmd/api/main.go` menyiapkan dependensi dan memulai server. `delivery/http` mengatur rute dan akses, `usecase` memuat alur seperti autentikasi, dan `repository/postgres` menangani query serta transaksi melalui pgx.
+
+```text
+rs-prima-app/backend/
+├── go.mod                                                 # Modul dan dependensi Go
+├── cmd/
+│   ├── api/main.go                                        # Titik masuk server API
+│   └── seed-week/main.go                                  # Utilitas isi jadwal mingguan
+├── internal/
+│   ├── config/config.go                                  # Konfigurasi dari environment
+│   ├── delivery/http/
+│   │   ├── router.go                                     # Router Gin dan grup rute
+│   │   ├── routes_auth.go                                # Rute autentikasi
+│   │   ├── routes_admin.go                               # Rute admin
+│   │   ├── routes_queue.go                               # Rute booking, check-in, dan antrean
+│   │   ├── middleware/
+│   │   │   ├── auth_middleware.go                        # Validasi sesi dan akses peran
+│   │   │   └── queue_reads.go                            # Pengendalian request baca antrean
+│   │   └── handler/
+│   │       ├── auth_handler.go                           # API autentikasi
+│   │       ├── admin_schedules.go                        # API pengaturan jadwal
+│   │       ├── public_schedules.go                       # API jadwal publik
+│   │       ├── queue_booking.go                          # API booking
+│   │       ├── queue_checkin.go                          # API check-in loket
+│   │       └── queue_calls.go                            # API pemanggilan antrean
+│   ├── domain/
+│   │   ├── booking.go                                     # Model dan kontrak data booking
+│   │   ├── patient_identity.go                            # Validasi identitas pasien
+│   │   └── schedule_cutoff.go                             # Aturan batas waktu per jadwal
+│   ├── usecase/
+│   │   ├── auth_login.go                                  # Alur login
+│   │   ├── auth_register.go                               # Alur pendaftaran pasien
+│   │   └── password_reset.go                              # Alur pemulihan kata sandi
+│   ├── repository/postgres/
+│   │   ├── db.go                                          # Koneksi PostgreSQL
+│   │   ├── admin_schedule_create.go                       # Penyimpanan jadwal baru
+│   │   ├── schedule_recurrence.go                         # Pembuatan jadwal berulang
+│   │   ├── queue_booking.go                               # Transaksi booking
+│   │   ├── queue_booking_capacity.go                      # Kuota dan alokasi nomor antrean
+│   │   ├── queue_checkin.go                               # Transaksi check-in
+│   │   ├── queue_calls.go                                 # Pemanggilan dan pembaruan log
+│   │   ├── queue_expiration.go                            # Pembatalan tiket tertunda setelah sesi
+│   │   └── queue_state.go                                 # Snapshot antrean dan ringkasan kuota
+│   └── pkg/
+│       ├── mailer/smtp.go                                 # Pengiriman email
+│       ├── response/json.go                               # Format balasan JSON
+│       └── security/jwt.go                                # Token autentikasi
+└── migrations/
+    ├── embed.go                                           # Memuat dan menjalankan migrasi
+    ├── 003_schedules_bookings_and_queues.sql              # Skema jadwal, booking, dan antrean
+    └── 013_one_call_log_per_ticket.sql                    # Satu ringkasan panggilan per tiket
+```
+
+Untuk request booking, `routes_queue.go` mengarahkan request ke `handler/queue_booking.go` setelah pemeriksaan akses. Handler membaca input dan meneruskannya ke `repository/postgres/queue_booking.go` untuk memvalidasi jadwal serta mencatat booking dalam transaksi. Untuk login, handler menjalankan `usecase/auth_login.go` sebelum mengirim respons.
 
 ### Rujukan proyek
 
