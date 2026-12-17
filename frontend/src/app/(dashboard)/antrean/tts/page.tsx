@@ -15,9 +15,18 @@ import { todayInJakarta } from '@/features/queue/utils/patientValidation';
 import { useQueueStore } from '@/features/queue/store/QueueContext';
 
 const PAGE_SIZE = 10;
+const CONTROL_TABS = [
+  { id: 'call', label: 'Panggilan Aktif' },
+  { id: 'audio', label: 'Pengaturan Audio' },
+] as const;
+type ControlTab = typeof CONTROL_TABS[number]['id'];
 
 function isPracticeStarted(booking: BookingQueueRecord, now: number) {
   return !booking.practiceStart || Date.parse(`${booking.visitDate}T${booking.practiceStart}:00+07:00`) <= now;
+}
+
+function isPracticeOpen(booking: BookingQueueRecord, now: number) {
+  return booking.practiceEndsAt === undefined || now < booking.practiceEndsAt;
 }
 
 export default function PanelPanggilTtsPage() {
@@ -70,9 +79,16 @@ export default function PanelPanggilTtsPage() {
   const [repeatTwice, setRepeatTwice] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [callPending, setCallPending] = useState(false);
+  const [controlTab, setControlTab] = useState<ControlTab>('call');
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const callLock = useRef(false);
+  const [now, setNow] = useState(Date.now);
   const today = todayInJakarta();
-  const now = Date.now();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const poliCounts = useMemo(() => {
     const map: Record<number, number> = {};
@@ -82,13 +98,13 @@ export default function PanelPanggilTtsPage() {
     for (const b of bookings) {
       if (
         b.visitDate === today && b.bookingStatus === 'CONFIRMED' &&
-        (b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED')
+        (b.queueStatus === 'CHECKED_IN' || b.queueStatus === 'CALLED') && isPracticeOpen(b, now)
       ) {
         map[b.polyclinicId] = (map[b.polyclinicId] || 0) + 1;
       }
     }
     return map;
-  }, [polyclinics, bookings, today]);
+  }, [polyclinics, bookings, today, now]);
 
   const selectedPoli = useMemo(
     () => polyclinics.find((p) => p.id === selectedPoliId) || null,
@@ -101,6 +117,7 @@ export default function PanelPanggilTtsPage() {
     return bookings.filter((b) => {
       if (b.polyclinicId !== selectedPoliId) return false;
       if (b.visitDate !== today || b.bookingStatus !== 'CONFIRMED') return false;
+      if (!isPracticeOpen(b, now)) return false;
       if (b.queueStatus !== 'CHECKED_IN' && b.queueStatus !== 'CALLED') return false;
       if (q) {
         const hay = `${b.patientName} ${b.queueCode} ${b.doctorName}`.toLowerCase();
@@ -112,10 +129,11 @@ export default function PanelPanggilTtsPage() {
       Number(b.patientType === 'VIP') - Number(a.patientType === 'VIP') ||
       a.queueNumber - b.queueNumber,
     );
-  }, [bookings, selectedPoliId, search, today]);
+  }, [bookings, selectedPoliId, search, today, now]);
 
   const canCallNext = bookings.some((b) => b.polyclinicId === selectedPoliId &&
-    b.visitDate === today && b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CHECKED_IN' && isPracticeStarted(b, now));
+    b.visitDate === today && b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CHECKED_IN' &&
+    isPracticeOpen(b, now) && isPracticeStarted(b, now));
 
   const totalPages = Math.max(1, Math.ceil(readyListForPoli.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -127,11 +145,12 @@ export default function PanelPanggilTtsPage() {
     const poliActiveId = activeCalledByPoli[selectedPoliId];
     return (
       bookings.find(
-        (b) => b.id === poliActiveId && b.polyclinicId === selectedPoliId && b.visitDate === today && b.queueStatus === 'CALLED',
+        (b) => b.id === poliActiveId && b.polyclinicId === selectedPoliId && b.visitDate === today &&
+          b.bookingStatus === 'CONFIRMED' && b.queueStatus === 'CALLED' && isPracticeOpen(b, now),
       ) ||
       null
     );
-  }, [selectedPoliId, activeCalledByPoli, bookings, today]);
+  }, [selectedPoliId, activeCalledByPoli, bookings, today, now]);
 
   const activeAnnouncement = activeItemForPoli
     ? buildAnnouncementText({
@@ -218,17 +237,6 @@ export default function PanelPanggilTtsPage() {
             </Card>
           ) : (
             <>
-              <div className="tts-scoped-bar">
-                <div>
-                  <h2 className="tts-heading">
-                    Daftar Antrean Khusus: {selectedPoli.name} ({selectedPoli.roomNumber})
-                  </h2>
-                  <p className="tts-scoped-sub">
-                    Hanya menampilkan pasien Check-In &amp; aktif milik {selectedPoli.name}
-                  </p>
-                </div>
-              </div>
-
               <div className="tts-search-scoped">
                 <input
                   type="text"
@@ -344,155 +352,201 @@ export default function PanelPanggilTtsPage() {
           )}
         </div>
 
-        {/* Right Audio & Poli-Specific Active Call Control */}
-        <div className="tts-right-col">
-          {selectedPoli && activeItemForPoli ? (
-            <Card highlighted className="active-call-card">
-              <div className="active-call-head">
-                <span>PANGGILAN AKTIF ({selectedPoli.code})</span>
-                <StatusBadge tone="teal" size="sm">
-                  {isSpeaking ? 'Memanggil...' : 'Speaker Siap'}
-                </StatusBadge>
-              </div>
-              <div className="active-call-code">{activeItemForPoli.queueCode}</div>
-              <div className="active-call-name">
-                {activeItemForPoli.patientName} (Panggilan ke-{Math.max(1, activeItemForPoli.callCount)})
-              </div>
-              <div className="active-call-poli">
-                {activeItemForPoli.polyclinicName} • {activeItemForPoli.roomNumber}
-              </div>
-              <div className="active-call-script">{activeAnnouncement}</div>
-              <div className="tts-card-actions">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={callPending}
-                  onClick={() => announceCall(() => callQueueItem(activeItemForPoli.id))}
-                >
-                  Panggil Ulang (TTS)
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    stopTtsSpeech();
-                    setIsSpeaking(false);
-                  }}
-                >
-                  Hentikan Suara
-                </Button>
-              </div>
-            </Card>
-          ) : (
-            <Card className="active-call-card">
-              <div className="active-call-head">
-                <span>PANGGILAN AKTIF POLI</span>
-                <StatusBadge tone="outline" size="sm">
-                  {selectedPoli ? selectedPoli.roomNumber : 'Menunggu Poli'}
-                </StatusBadge>
-              </div>
-              <p className="tts-right-empty">
-                {selectedPoli
-                  ? `Belum ada pasien siap panggil di ${selectedPoli.name}.`
-                  : 'Pilih poliklinik terlebih dahulu untuk mengaktifkan kontrol panggilan khusus poli.'}
-              </p>
-            </Card>
-          )}
-
-          <Card className="tts-settings-card">
-            <h3 className="tts-settings-title">Pengaturan Audio Text-to-Speech</h3>
-
-            <div className="dash-field">
-              <label htmlFor="tts-voice">Suara Pembaca (Browser Speech)</label>
-              <select
-                id="tts-voice"
-                value={voiceName}
-                onChange={(e) => setVoiceName(e.target.value)}
-                className="dash-input w-full max-w-full truncate"
-              >
-                <option value="AUTO_FEMALE">Suara Wanita RS (Otomatis)</option>
-                {browserVoices.map((vName) => (
-                  <option key={vName} value={vName}>
-                    {vName.replace(' - Indonesian (Indonesia)', ' (ID)')}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="dash-field">
-              <label htmlFor="tts-format">Format Kalimat Pengumuman RS</label>
-              <select
-                id="tts-format"
-                value={includePatientName ? 'WITH_NAME' : 'CODE_ONLY'}
-                onChange={(e) => setIncludePatientName(e.target.value === 'WITH_NAME')}
-                className="dash-input w-full max-w-full truncate"
-              >
-                <option value="WITH_NAME">Standar (Dengan Nama Pasien)</option>
-                <option value="CODE_ONLY">Ringkas (Kode &amp; Poli Saja)</option>
-              </select>
-            </div>
-
-            <div className="dash-field">
-              <div className="rate-row">
-                <label htmlFor="tts-rate">Kecepatan Bicara (Rate)</label>
-                <strong>{rate.toFixed(2)}x</strong>
-              </div>
-              <input
-                id="tts-rate"
-                type="range"
-                min={0.7}
-                max={1.3}
-                step={0.05}
-                value={rate}
-                onChange={(e) => setRate(Number(e.target.value))}
-                className="tts-range"
-              />
-            </div>
-
-            <div className="tts-checks">
-              <label className="tts-check-row">
-                <input
-                  type="checkbox"
-                  checked={playBell}
-                  onChange={(e) => setPlayBell(e.target.checked)}
-                />
-                <span>Bunyikan bel 4-nada khas RS sebelum TTS</span>
-              </label>
-              <label className="tts-check-row">
-                <input
-                  type="checkbox"
-                  checked={repeatTwice}
-                  onChange={(e) => setRepeatTwice(e.target.checked)}
-                />
-                <span>Ulangi pengumuman 2x otomatis</span>
-              </label>
-            </div>
-
-            <div className="tts-setting-btns">
-              <Button
+        <Card highlighted={controlTab === 'call' && Boolean(activeItemForPoli)} className="min-w-0">
+          <div role="tablist" aria-label="Kontrol panggilan" className="tts-control-tabs">
+            {CONTROL_TABS.map(({ id, label }) => (
+              <button
+                key={id}
                 type="button"
-                variant="outline"
-                size="md"
-                fullWidth
-                onClick={() => triggerSpeak('Tes suara speaker antrean poliklinik RS Prima berhasil.')}
+                role="tab"
+                id={`tts-${id}-tab`}
+                aria-controls={`tts-${id}-panel`}
+                aria-selected={controlTab === id}
+                tabIndex={controlTab === id ? 0 : -1}
+                onClick={() => setControlTab(id)}
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                  event.preventDefault();
+                  const next = event.key === 'Home' ? 'call' : event.key === 'End' ? 'audio' : id === 'call' ? 'audio' : 'call';
+                  setControlTab(next);
+                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#tts-${next}-tab`)?.focus();
+                }}
               >
-                Uji Suara Speaker TTS
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                fullWidth
-                disabled={!activeAnnouncement}
-                onClick={() => triggerSpeak(activeAnnouncement)}
-              >
-                Bacakan Pengumuman Manual
-              </Button>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="tts-control-body"
+            onTouchStart={(event) => {
+              swipeStart.current = null;
+              if (event.touches.length !== 1 || (event.target as Element).closest('button, input, select')) return;
+              const touch = event.touches[0];
+              swipeStart.current = { x: touch.clientX, y: touch.clientY };
+            }}
+            onTouchCancel={() => { swipeStart.current = null; }}
+            onTouchEnd={(event) => {
+              const start = swipeStart.current;
+              swipeStart.current = null;
+              if (!start || event.touches.length) return;
+              const touch = event.changedTouches[0];
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                setControlTab(dx < 0 ? 'audio' : 'call');
+              }
+            }}
+          >
+            <div role="tabpanel" id="tts-call-panel" aria-labelledby="tts-call-tab" hidden={controlTab !== 'call'}>
+              {selectedPoli && activeItemForPoli ? (
+                <div className="active-call-card">
+                  <div className="active-call-head">
+                    <span>PANGGILAN AKTIF ({selectedPoli.code})</span>
+                    <StatusBadge tone="teal" size="sm">
+                      {isSpeaking ? 'Memanggil...' : 'Speaker Siap'}
+                    </StatusBadge>
+                  </div>
+                  <div className="active-call-code">{activeItemForPoli.queueCode}</div>
+                  <div className="active-call-name">
+                    {activeItemForPoli.patientName} (Panggilan ke-{Math.max(1, activeItemForPoli.callCount)})
+                  </div>
+                  <div className="active-call-poli">
+                    {activeItemForPoli.polyclinicName} • {activeItemForPoli.roomNumber}
+                  </div>
+                  <div className="active-call-script">{activeAnnouncement}</div>
+                  <div className="tts-card-actions">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={callPending}
+                      onClick={() => announceCall(() => callQueueItem(activeItemForPoli.id))}
+                    >
+                      Panggil Ulang (TTS)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        stopTtsSpeech();
+                        setIsSpeaking(false);
+                      }}
+                    >
+                      Hentikan Suara
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="active-call-card">
+                  <div className="active-call-head">
+                    <span>PANGGILAN AKTIF POLI</span>
+                    <StatusBadge tone="outline" size="sm">
+                      {selectedPoli ? selectedPoli.roomNumber : 'Menunggu Poli'}
+                    </StatusBadge>
+                  </div>
+                  <p className="tts-right-empty">
+                    {selectedPoli
+                      ? `Belum ada pasien siap panggil di ${selectedPoli.name}.`
+                      : 'Pilih poliklinik terlebih dahulu untuk mengaktifkan kontrol panggilan khusus poli.'}
+                  </p>
+                </div>
+              )}
             </div>
-          </Card>
-        </div>
+            <div role="tabpanel" id="tts-audio-panel" aria-labelledby="tts-audio-tab" hidden={controlTab !== 'audio'}>
+              <div className="tts-settings-fields">
+
+                <div className="dash-field">
+                  <label htmlFor="tts-voice">Suara Pembaca (Browser Speech)</label>
+                  <select
+                    id="tts-voice"
+                    value={voiceName}
+                    onChange={(e) => setVoiceName(e.target.value)}
+                    className="dash-input w-full max-w-full truncate"
+                  >
+                    <option value="AUTO_FEMALE">Suara Wanita RS (Otomatis)</option>
+                    {browserVoices.map((vName) => (
+                      <option key={vName} value={vName}>
+                        {vName.replace(' - Indonesian (Indonesia)', ' (ID)')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="dash-field">
+                  <label htmlFor="tts-format">Format Kalimat Pengumuman RS</label>
+                  <select
+                    id="tts-format"
+                    value={includePatientName ? 'WITH_NAME' : 'CODE_ONLY'}
+                    onChange={(e) => setIncludePatientName(e.target.value === 'WITH_NAME')}
+                    className="dash-input w-full max-w-full truncate"
+                  >
+                    <option value="WITH_NAME">Standar (Dengan Nama Pasien)</option>
+                    <option value="CODE_ONLY">Ringkas (Kode &amp; Poli Saja)</option>
+                  </select>
+                </div>
+
+                <div className="dash-field">
+                  <div className="rate-row">
+                    <label htmlFor="tts-rate">Kecepatan Bicara (Rate)</label>
+                    <strong>{rate.toFixed(2)}x</strong>
+                  </div>
+                  <input
+                    id="tts-rate"
+                    type="range"
+                    min={0.7}
+                    max={1.3}
+                    step={0.05}
+                    value={rate}
+                    onChange={(e) => setRate(Number(e.target.value))}
+                    className="tts-range"
+                  />
+                </div>
+
+                <div className="tts-checks">
+                  <label className="tts-check-row">
+                    <input
+                      type="checkbox"
+                      checked={playBell}
+                      onChange={(e) => setPlayBell(e.target.checked)}
+                    />
+                    <span>Bunyikan bel 4-nada khas RS sebelum TTS</span>
+                  </label>
+                  <label className="tts-check-row">
+                    <input
+                      type="checkbox"
+                      checked={repeatTwice}
+                      onChange={(e) => setRepeatTwice(e.target.checked)}
+                    />
+                    <span>Ulangi pengumuman 2x otomatis</span>
+                  </label>
+                </div>
+
+                <div className="tts-setting-btns">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    fullWidth
+                    onClick={() => triggerSpeak('Tes suara speaker antrean poliklinik RS Prima berhasil.')}
+                  >
+                    Uji Suara Speaker TTS
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    fullWidth
+                    disabled={!activeAnnouncement}
+                    onClick={() => triggerSpeak(activeAnnouncement)}
+                  >
+                    Bacakan Pengumuman Manual
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Card>
       </div>
     </div>
   );

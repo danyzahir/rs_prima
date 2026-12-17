@@ -86,9 +86,9 @@ export default function LogPanggilanPage() {
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const paginatedLogs = filtered.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const totalCalls = callLogs.length;
-  const enteredCount = new Set(callLogs.filter((l) => l.statusLabel === 'Masuk Poli').map((l) => l.bookingId)).size;
-  const recallCount = callLogs.filter((l) => l.callNumber > 1).length;
+  const totalCalls = callLogs.reduce((total, entry) => total + entry.callNumber, 0);
+  const enteredCount = callLogs.filter((l) => l.statusLabel === 'Masuk Poli').length;
+  const recallCount = totalCalls - callLogs.length;
 
   async function handleRecall(bookingId: string) {
     const called = await callQueueItem(bookingId);
@@ -115,7 +115,7 @@ export default function LogPanggilanPage() {
           value={date}
           max={todayInJakarta()}
           aria-label="Tanggal panggilan"
-          className="dash-input log-select"
+          className="dash-input"
           onChange={(value) => {
             if (!value || value === date) return;
             setCallLogs([]);
@@ -132,7 +132,8 @@ export default function LogPanggilanPage() {
             setSearch(e.target.value);
             setCurrentPage(1);
           }}
-          placeholder="Cari kode antrean, nama pasien, atau ruangan..."
+          aria-label="Cari pasien, kode antrean, atau ruangan"
+          placeholder="Cari pasien, kode, atau ruangan…"
           className="search-box-input"
         />
         <select
@@ -141,7 +142,7 @@ export default function LogPanggilanPage() {
             setRoomFilter(e.target.value);
             setCurrentPage(1);
           }}
-          className="dash-input log-select"
+          className="dash-input"
           aria-label="Filter Ruangan"
         >
           <option value="ALL">Semua Ruangan</option>
@@ -157,7 +158,7 @@ export default function LogPanggilanPage() {
             setStatusFilter(e.target.value);
             setCurrentPage(1);
           }}
-          className="dash-input log-select"
+          className="dash-input"
           aria-label="Filter Status"
         >
           <option value="ALL">Semua Status</option>
@@ -179,7 +180,7 @@ export default function LogPanggilanPage() {
                 <th>POLIKLINIK &amp; RUANGAN</th>
                 <th>PANGGILAN</th>
                 <th>STATUS</th>
-                <th>PETUGAS &amp; JAM</th>
+                <th>PETUGAS &amp; JAM TERAKHIR</th>
                 <th>AKSI</th>
               </tr>
             </thead>
@@ -188,7 +189,7 @@ export default function LogPanggilanPage() {
                 <tr><td colSpan={7}>Tidak ada panggilan untuk tanggal dan filter ini.</td></tr>
               )}
               {paginatedLogs.map((row) => (
-                <tr key={row.id}>
+                <tr key={row.bookingId}>
                   <td>
                     <StatusBadge tone="teal" size="md">{row.queueCode}</StatusBadge>
                   </td>
@@ -197,7 +198,7 @@ export default function LogPanggilanPage() {
                     {row.polyclinicName} • {row.roomNumber}
                     {row.destinationRecorded === false && <span className="block text-xs text-slate-500">Ruangan saat ini</span>}
                   </td>
-                  <td>Ke-{row.callNumber}</td>
+                  <td>{row.callNumber} kali</td>
                   <td>
                     <StatusBadge
                       tone={row.statusLabel === 'Terlewati' ? 'amber' : 'teal'}
@@ -226,8 +227,8 @@ export default function LogPanggilanPage() {
       <Pagination
         summaryText={
           filtered.length === 0
-            ? 'Menampilkan 0 dari 0 log • Hal. 1/1'
-            : `Menampilkan ${startIdx + 1}–${Math.min(startIdx + PAGE_SIZE, filtered.length)} dari ${filtered.length} log • Hal. ${safePage}/${totalPages}`
+            ? 'Menampilkan 0 dari 0 tiket • Hal. 1/1'
+            : `Menampilkan ${startIdx + 1}–${Math.min(startIdx + PAGE_SIZE, filtered.length)} dari ${filtered.length} tiket • Hal. ${safePage}/${totalPages}`
         }
         currentPage={safePage}
         totalPages={totalPages}
