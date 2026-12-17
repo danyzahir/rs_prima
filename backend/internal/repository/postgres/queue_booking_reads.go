@@ -29,7 +29,9 @@ type QueueBookingDTO struct {
 	DoctorName         string  `json:"doctorName"`
 	VisitDate          string  `json:"visitDate"`
 	PracticeStart      string  `json:"practiceStart,omitempty"`
+	PracticeEndsAt     int64   `json:"practiceEndsAt,omitempty"`
 	CheckInClosesAt    int64   `json:"checkInClosesAt,omitempty"`
+	CheckInOpensAt     int64   `json:"checkInOpensAt,omitempty"`
 	RescheduledAt      int64   `json:"rescheduledAt,omitempty"`
 	SessionName        string  `json:"sessionName"`
 	Complaint          string  `json:"complaint"`
@@ -74,7 +76,7 @@ func (r *QueueRepository) listBookings(ctx context.Context, user *domain.Authent
 	isPatient := user.Role == domain.RoleUser
 	isNurse := user.Role == domain.RolePerawat
 	hideDetails := isPatient || isNurse || user.Role == domain.RoleDokter
-	const bQuery = `
+	bQuery := `
 		WITH open_desks AS (SELECT $8::text[] AS numbers)
 		SELECT b.uid, b.booking_code, q.queue_code, q.queue_number,
 		       COALESCE(pt.full_name, patient_account.full_name, booker.full_name), b.patient_id IS NULL,
@@ -82,13 +84,13 @@ func (r *QueueRepository) listBookings(ctx context.Context, user *domain.Authent
 		       COALESCE(pt.medical_record_no, ''),
 		       CASE WHEN $1 THEN '' ELSE COALESCE(TO_CHAR(COALESCE(pt.date_of_birth, patient_account.patient_birth_date), 'YYYY-MM-DD'), '') END,
 		       CASE COALESCE(pt.gender, patient_account.patient_gender) WHEN 'P' THEN 'Perempuan' WHEN 'L' THEN 'Laki-laki' ELSE '' END,
-		       CASE WHEN $1 THEN '' ELSE COALESCE(pt.phone, patient_account.patient_phone, '') END,
+		       CASE WHEN $1 THEN '' ELSE COALESCE(NULLIF(pt.phone, ''), patient_account.patient_phone, '') END,
 		       CASE WHEN $1 THEN '' ELSE COALESCE(pt.address, patient_account.patient_address, '') END, b.patient_type,
 		       p.id, p.name, p.room_number,
 		       d.initials, d.full_name,
 		       TO_CHAR(s.practice_date, 'YYYY-MM-DD'),
 		       TO_CHAR(s.start_time, 'HH24:MI'),
-		       ` + checkInClosesAtMillis + `,
+		       ` + checkInClosesAtMillis + `, ` + practiceEndsAtMillis + `, ` + checkInOpensAtMillis("b.patient_type") + `,
 		       CASE WHEN $1 AND NOT $2 THEN '' ELSE COALESCE(b.complaint, '') END,
 		       b.booking_status, CASE WHEN $1 AND NOT $2 THEN NULL ELSE b.cancellation_reason END,
 		       q.queue_status, b.booked_at, b.rescheduled_at, q.checked_in_at, q.call_count, q.called_at, q.called_by_officer,
@@ -96,6 +98,7 @@ func (r *QueueRepository) listBookings(ctx context.Context, user *domain.Authent
 		       CASE WHEN $2 THEN COALESCE((
 		           SELECT q2.queue_code FROM queues q2
 		           WHERE q2.schedule_id = s.id AND q2.queue_status = 'CALLED' AND q2.is_deleted = FALSE
+		             AND ` + practiceEndsAtJakarta + ` > (statement_timestamp() AT TIME ZONE 'Asia/Jakarta')
 		           ORDER BY q2.called_at DESC NULLS LAST, q2.id DESC LIMIT 1
 		       ), '') ELSE '' END
 		FROM bookings b
@@ -143,7 +146,7 @@ func (r *QueueRepository) listBookings(ctx context.Context, user *domain.Authent
 			&item.Gender, &item.Phone, &item.Address, &item.PatientType,
 			&item.PolyclinicID, &item.PolyclinicName, &item.RoomNumber,
 			&item.DoctorInitials, &item.DoctorName,
-			&item.VisitDate, &startHM, &item.CheckInClosesAt,
+			&item.VisitDate, &startHM, &item.CheckInClosesAt, &item.PracticeEndsAt, &item.CheckInOpensAt,
 			&item.Complaint, &item.BookingStatus, &item.CancellationReason,
 			&item.QueueStatus, &bookedAt, &rescheduledAt, &checkedInAt, &item.CallCount, &calledAt, &item.CalledByOfficer,
 			&item.CounterNumber, &item.CurrentQueueCode,

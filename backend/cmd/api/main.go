@@ -73,6 +73,7 @@ func main() {
 		log.Fatalf("gagal menyiapkan admin: %v", err)
 	}
 	queueRepo := postgres.NewQueueRepository(pool)
+	go cancelEndedQueueBookings(ctx, queueRepo)
 
 	healthHandler := handler.NewHealthHandler()
 	captcha := security.NewTurnstileVerifier(cfg.TurnstileSecret, cfg.TurnstileHostname, cfg.TurnstileTesting)
@@ -118,6 +119,24 @@ func refreshWeeklySchedules(ctx context.Context, admin *postgres.AdminRepository
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			log.Printf("gagal menyiapkan jadwal praktik mingguan: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func cancelEndedQueueBookings(ctx context.Context, queue *postgres.QueueRepository) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := queue.CancelEndedQueueBookings(checkCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("gagal membatalkan antrean sesi yang berakhir: %v", err)
 		}
 		select {
 		case <-ctx.Done():

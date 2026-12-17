@@ -17,12 +17,14 @@ type QueueRescheduleDTO struct {
 	QueueCode       string `json:"queueCode"`
 	RescheduledAt   int64  `json:"rescheduledAt"`
 	CheckInClosesAt int64  `json:"checkInClosesAt"`
+	CheckInOpensAt  int64  `json:"checkInOpensAt"`
 }
 
 type QueueRescheduleOffer struct {
-	ScheduleUID   string `json:"scheduleUid"`
-	VisitDate     string `json:"visitDate"`
-	PracticeStart string `json:"practiceStart"`
+	ScheduleUID    string `json:"scheduleUid"`
+	VisitDate      string `json:"visitDate"`
+	PracticeStart  string `json:"practiceStart"`
+	CheckInOpensAt int64  `json:"checkInOpensAt"`
 }
 
 var ErrRescheduleUnavailable = errors.New("jadwal ini tidak bisa dipakai untuk check-in dan belum ada jadwal berikutnya dengan kuota tersedia")
@@ -119,7 +121,7 @@ type rescheduleSlot struct {
 func findRescheduleSlot(ctx context.Context, db rescheduleQuerier, bookingID, doctorID, poliID int64, patientType, scheduleUID string, lock bool) (rescheduleSlot, error) {
 	query := `
 		SELECT s.id, s.uid, TO_CHAR(s.practice_date, 'YYYY-MM-DD'), TO_CHAR(s.start_time, 'HH24:MI'),
-		       ` + checkInClosesAtMillis + `
+		       ` + checkInClosesAtMillis + `, ` + checkInOpensAtMillis("sq.patient_type") + `
 		FROM schedules s
 		JOIN schedule_quotas sq ON sq.schedule_id = s.id AND sq.patient_type = $3
 		JOIN doctors d ON d.id = s.doctor_id
@@ -148,7 +150,7 @@ func findRescheduleSlot(ctx context.Context, db rescheduleQuerier, bookingID, do
 	}
 	var slot rescheduleSlot
 	err := db.QueryRow(ctx, query, doctorID, poliID, patientType, scheduleUID, bookingID).
-		Scan(&slot.id, &slot.offer.ScheduleUID, &slot.offer.VisitDate, &slot.offer.PracticeStart, &slot.closesAt)
+		Scan(&slot.id, &slot.offer.ScheduleUID, &slot.offer.VisitDate, &slot.offer.PracticeStart, &slot.closesAt, &slot.offer.CheckInOpensAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrRescheduleUnavailable
 	}
@@ -161,8 +163,12 @@ func moveExpiredBooking(ctx context.Context, tx pgx.Tx, bookingID, oldQuotaID, d
 		uid = expected.ScheduleUID
 	}
 	slot, err := findRescheduleSlot(ctx, tx, bookingID, doctorID, poliID, patientType, uid, true)
-	if expected != nil && (errors.Is(err, ErrRescheduleUnavailable) || (err == nil && slot.offer != *expected)) {
-		return nil, ErrRescheduleOfferChanged
+	if expected != nil {
+		if errors.Is(err, ErrRescheduleUnavailable) || (err == nil &&
+			(slot.offer.VisitDate != expected.VisitDate || slot.offer.PracticeStart != expected.PracticeStart ||
+				(expected.CheckInOpensAt != 0 && slot.offer.CheckInOpensAt != expected.CheckInOpensAt))) {
+			return nil, ErrRescheduleOfferChanged
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -181,7 +187,8 @@ func moveExpiredBooking(ctx context.Context, tx pgx.Tx, bookingID, oldQuotaID, d
 		return nil, err
 	}
 	moved := QueueRescheduleDTO{
-		VisitDate: slot.offer.VisitDate, PracticeStart: slot.offer.PracticeStart, SessionName: session, CheckInClosesAt: slot.closesAt,
+		VisitDate: slot.offer.VisitDate, PracticeStart: slot.offer.PracticeStart, SessionName: session,
+		CheckInClosesAt: slot.closesAt, CheckInOpensAt: slot.offer.CheckInOpensAt,
 	}
 	newQuotaID, _, err := reserveBookingQuota(ctx, tx, nextID, patientType)
 	if err != nil {

@@ -48,6 +48,8 @@ export interface BookingQueueRecord {
   doctorName: string;
   visitDate: string;
   practiceStart?: string;
+  practiceEndsAt?: number;
+  checkInOpensAt?: number;
   checkInClosesAt?: number;
   rescheduledAt?: number;
   sessionName: SessionName;
@@ -65,6 +67,7 @@ export interface BookingQueueRecord {
 }
 
 export interface BookingReschedule {
+  checkInOpensAt?: number;
   visitDate: string;
   practiceStart: string;
   sessionName: SessionName;
@@ -75,6 +78,7 @@ export interface BookingReschedule {
 }
 
 export interface BookingRescheduleOffer {
+  checkInOpensAt?: number;
   scheduleUid: string;
   visitDate: string;
   practiceStart: string;

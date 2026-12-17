@@ -598,8 +598,7 @@
    DASHBOARD RESPONSIVE BREAKPOINTS
    ========================================================= */
 @media (max-width: 1220px) {
-  .booking-grid,
-  .tts-layout {
+  .booking-grid {
     grid-template-columns: 1fr;
   }
 
@@ -673,9 +672,7 @@
   }
 
   .booking-cards-grid,
-  .tts-cards-grid,
-  .log-kpi-grid,
-  .log-filter-card {
+  .log-kpi-grid {
     grid-template-columns: 1fr;
   }
 }

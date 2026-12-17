@@ -75,8 +75,11 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		if err != nil {
 			return nil, fmt.Errorf("tanggal lahir tidak valid")
 		}
-		if len(nik) != 16 || strings.Trim(nik, "0123456789") != "" || name == "" || phone == "" {
-			return nil, fmt.Errorf("NIK, nama, dan nomor telepon pasien harus valid")
+		if len(nik) != 16 || strings.Trim(nik, "0123456789") != "" || name == "" {
+			return nil, fmt.Errorf("NIK dan nama pasien harus valid")
+		}
+		if !domain.ValidOptionalPatientPhone(phone) {
+			return nil, fmt.Errorf("nomor telepon harus diawali 08 dan berisi 10–13 digit")
 		}
 	}
 
@@ -106,10 +109,10 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		return nil, fmt.Errorf("dokter %q tidak bertugas di poliklinik yang dipilih", doctorName)
 	}
 
-	var scheduleID, bookingClosesAt, checkInClosesAt int64
+	var scheduleID, bookingClosesAt, checkInClosesAt, checkInOpensAt int64
 	var practiceStart string
 	err = tx.QueryRow(ctx, `
-		SELECT s.id, TO_CHAR(s.start_time, 'HH24:MI'), `+scheduleClosesAtMillis+`, `+checkInClosesAtMillis+` FROM schedules s
+		SELECT s.id, TO_CHAR(s.start_time, 'HH24:MI'), `+scheduleClosesAtMillis+`, `+checkInClosesAtMillis+`, `+checkInOpensAtMillis("$6")+` FROM schedules s
 		WHERE s.doctor_id = $1 AND s.polyclinic_id = $2 AND s.practice_date = $3::date
 		  AND s.start_time >= $4::time AND s.start_time < $5::time
 		  AND ($7 = '' OR s.uid = $7)
@@ -121,7 +124,7 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		    AND sq.is_active AND NOT sq.is_deleted AND sq.remaining_quota > 0 AND sq.booked_count < sq.total_quota),
 		  s.start_time, s.id
 		LIMIT 1 FOR UPDATE OF s`, doctorID, poliID, visitDate, sessionStart, sessionEnd, patientType, input.ScheduleUID).
-		Scan(&scheduleID, &practiceStart, &bookingClosesAt, &checkInClosesAt)
+		Scan(&scheduleID, &practiceStart, &bookingClosesAt, &checkInClosesAt, &checkInOpensAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if input.ScheduleUID != "" {
 			return nil, ErrBookingScheduleChanged
@@ -244,6 +247,7 @@ func (r *QueueRepository) CreateBooking(ctx context.Context, user *domain.Authen
 		VisitDate:       visitDate,
 		PracticeStart:   practiceStart,
 		CheckInClosesAt: checkInClosesAt,
+		CheckInOpensAt:  checkInOpensAt,
 		SessionName:     input.SessionName,
 		Complaint:       complaint,
 		BookingStatus:   "BOOKED",

@@ -27,7 +27,8 @@ const practiceAvailable = `s.is_active AND NOT s.is_deleted AND s.end_time > s.s
 
 const queueCallEligible = practiceAvailable + ` AND NOT b.is_deleted AND NOT q.is_deleted
 	AND b.booking_status = 'CONFIRMED'
-	AND s.practice_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date`
+	AND s.practice_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date
+	AND ` + practiceEndsAtJakarta + ` > (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')`
 
 const queueReadyForNextCall = `q.queue_status = 'CHECKED_IN'
 	AND s.practice_date + s.start_time <= (statement_timestamp() AT TIME ZONE 'Asia/Jakarta')`
@@ -61,6 +62,13 @@ func (r *QueueRepository) CallQueueItem(ctx context.Context, bookingUID string, 
 		), logged AS (
 			INSERT INTO queue_call_logs (queue_id, call_number, officer_user_id, officer_name, called_at, polyclinic_name_at_call, room_number_at_call)
 			SELECT id, call_count, (SELECT id FROM users WHERE uid = $6), $5, called_at, polyclinic_name, room_number FROM called
+			ON CONFLICT (queue_id) DO UPDATE
+			SET call_number = EXCLUDED.call_number,
+			    called_at = EXCLUDED.called_at,
+			    officer_user_id = EXCLUDED.officer_user_id,
+			    officer_name = EXCLUDED.officer_name,
+			    polyclinic_name_at_call = EXCLUDED.polyclinic_name_at_call,
+			    room_number_at_call = EXCLUDED.room_number_at_call
 			RETURNING queue_id
 		)
 		SELECT c.booking_uid, c.queue_code, c.full_name, c.polyclinic_name, c.room_number,
@@ -143,10 +151,10 @@ func (r *QueueRepository) MarkQueueDone(ctx context.Context, bookingUID string, 
 	const query = `
 		UPDATE queues q
 		SET queue_status = 'DONE', completed_at = NOW(), updated_at = NOW()
-		FROM bookings b, schedules s
+		FROM bookings b, schedules s, polyclinics p, doctors d
 		WHERE q.booking_id = b.id AND b.uid = $1 AND s.id = q.schedule_id
-		  AND NOT b.is_deleted AND NOT q.is_deleted AND b.booking_status = 'CONFIRMED'
-		  AND q.queue_status = 'CALLED'
+		  AND p.id = s.polyclinic_id AND d.id = s.doctor_id
+		  AND ` + queueCallEligible + ` AND q.queue_status = 'CALLED'
 		  AND (NOT $2 OR s.polyclinic_id = $3)`
 	result, err := r.pool.Exec(ctx, query, bookingUID, user.Role == domain.RolePerawat, user.PolyclinicID)
 	if err == nil && result.RowsAffected() == 0 {

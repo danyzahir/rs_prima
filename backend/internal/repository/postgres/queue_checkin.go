@@ -44,12 +44,15 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 	var patientID *int64
 	var bookingStatus, queueStatus, existingCounter, patientType, initials, practiceStart string
 	var visitDate time.Time
-	var futureDate, cutoffPassed, scheduleInactive bool
+	var checkInOpensAt int64
+	var futureDate, cutoffPassed, practiceEnded, scheduleInactive bool
 	err = tx.QueryRow(ctx, openDesksCTE+`
 		SELECT b.id, b.patient_id, sq.category_id, b.booking_status, q.queue_status, `+effectiveWaitingCounter+`,
 		       sq.id, s.doctor_id, s.polyclinic_id, b.patient_type, d.initials, s.practice_date,
 		       s.practice_date > (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date,
 		       `+checkInClosesAtJakarta+` <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta'),
+		       `+checkInOpensAtMillis("b.patient_type")+`,
+		       `+practiceEndsAtJakarta+` <= (clock_timestamp() AT TIME ZONE 'Asia/Jakarta'),
 		       NOT (`+practiceAvailable+`), TO_CHAR(s.start_time, 'HH24:MI')
 		FROM bookings b
 		JOIN queues q ON q.booking_id = b.id AND q.is_deleted = FALSE
@@ -61,7 +64,7 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 		WHERE b.uid = $1 AND b.is_deleted = FALSE AND ($2 = '' OR b.booking_code = $2)
 		FOR UPDATE OF b, q, s FOR SHARE OF p
 	`, bookingUID, scannedCode).Scan(&bookingID, &patientID, &categoryID, &bookingStatus, &queueStatus, &existingCounter,
-		&quotaID, &doctorID, &poliID, &patientType, &initials, &visitDate, &futureDate, &cutoffPassed, &scheduleInactive, &practiceStart)
+		&quotaID, &doctorID, &poliID, &patientType, &initials, &visitDate, &futureDate, &cutoffPassed, &checkInOpensAt, &practiceEnded, &scheduleInactive, &practiceStart)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errors.New("data booking tidak ditemukan")
@@ -74,6 +77,9 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 	}
 	alreadyCheckedIn := bookingStatus == "CONFIRMED" || queueStatus != "WAITING"
 	completingIdentity := bookingStatus == "CONFIRMED" && patientID == nil && identity != nil
+	if completingIdentity && practiceEnded && (queueStatus == "CHECKED_IN" || queueStatus == "CALLED") {
+		return nil, errors.New("sesi praktik sudah berakhir")
+	}
 	if alreadyCheckedIn && !completingIdentity {
 		if existingCounter != "" {
 			return nil, fmt.Errorf("%w di %s", ErrAlreadyCheckedIn, existingCounter)
@@ -103,6 +109,9 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 		}
 		return moved, nil
 	}
+	if !completingIdentity && time.Now().UnixMilli() < checkInOpensAt {
+		return nil, fmt.Errorf("check-in pasien %s dibuka pukul %s WIB", patientType, time.UnixMilli(checkInOpensAt).In(wib).Format("15:04"))
+	}
 
 	if patientID == nil && identity == nil && scannedCode == "" {
 		return nil, errors.New("lengkapi identitas atau pindai QR booking pasien")
@@ -111,7 +120,7 @@ func (r *QueueRepository) CheckInBooking(ctx context.Context, bookingUID, counte
 		name, nik, birthDate := strings.TrimSpace(identity.FullName), strings.TrimSpace(identity.NIK), strings.TrimSpace(identity.BirthDate)
 		phone, address := strings.TrimSpace(identity.Phone), strings.TrimSpace(identity.Address)
 		if !domain.ValidPatientBirthIdentity(nik, birthDate) || len(name) < 2 || len(name) > 150 ||
-			len(phone) < 10 || len(phone) > 20 || len(address) > 500 || (identity.Gender != "L" && identity.Gender != "P") {
+			(phone != "" && (len(phone) < 10 || len(phone) > 20)) || len(address) > 500 || (identity.Gender != "L" && identity.Gender != "P") {
 			return nil, errors.New("periksa kembali nama, NIK, tanggal lahir, jenis kelamin, dan nomor telepon pasien")
 		}
 		patient, err := findOrRegisterBookingPatient(ctx, tx, categoryID, bookingPatient{

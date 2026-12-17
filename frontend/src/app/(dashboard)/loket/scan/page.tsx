@@ -164,7 +164,7 @@ export default function LoketScanQrPage() {
   async function startCamera() {
     setCameraError(null);
     if (!window.isSecureContext) {
-      setCameraError('Kamera memerlukan alamat HTTPS. Buka gambar QR, pakai scanner USB, atau masukkan kode booking.');
+      setCameraError('Kamera memerlukan alamat HTTPS. Gunakan scanner USB atau masukkan kode booking.');
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -235,35 +235,6 @@ export default function LoketScanQrPage() {
     void processBookingCode(codeInput);
   }
 
-  async function scanQrImage(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    if (file.size > 12 * 1024 * 1024) {
-      setCameraError('Gambar QR maksimal 12 MB.');
-      return;
-    }
-    setCameraError(null);
-    const pageRequest = cameraRequest.current;
-    try {
-      const bitmap = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext('2d');
-      context?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      if (pageRequest !== cameraRequest.current) return;
-      const pixels = context?.getImageData(0, 0, canvas.width, canvas.height);
-      const code = pixels && jsQR(pixels.data, pixels.width, pixels.height)?.data;
-      if (!code) throw new Error('QR tidak terbaca');
-      await processBookingCode(code, true);
-    } catch {
-      if (pageRequest === cameraRequest.current) setCameraError('QR tidak terbaca. Pilih gambar yang jelas dan memuat seluruh kotak QR.');
-    }
-  }
-
   function handleConfirmCheckIn() {
     if (!matchedBooking || matchedBooking.bookingStatus !== 'BOOKED' || wrongCounter) return;
     void confirmCheckIn(matchedBooking);
@@ -291,10 +262,6 @@ export default function LoketScanQrPage() {
           </div>
           <div className="flex items-center gap-2">
             {operatorCounter && <StatusBadge tone="teal" size="md">{operatorCounter}</StatusBadge>}
-            <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 focus-within:ring-2 focus-within:ring-teal-600">
-              Buka gambar QR
-              <input type="file" accept="image/*" aria-label="Buka gambar QR" className="sr-only" onChange={scanQrImage} />
-            </label>
             <Button
               type="button"
               variant={cameraActive || cameraStarting ? 'danger' : 'primary'}
