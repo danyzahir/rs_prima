@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import indonesiaMap from '@svg-maps/indonesia';
+import { PublicPracticeSchedule, usePublicPracticeOverview } from './PublicPracticeSchedule';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -47,7 +48,7 @@ const ACCORDION_ITEMS = [
 const SERVICES = [
   {
     title: 'Konsultasi Umum & Poli',
-    desc: 'Pemeriksaan langsung oleh dokter spesialis di 9 poliklinik aktif RS Prima.',
+    desc: 'Pemeriksaan langsung oleh dokter spesialis di poliklinik RS Prima.',
     img: '/images/landing/hero-clinic.jpg',
   },
   {
@@ -59,45 +60,6 @@ const SERVICES = [
     title: 'Diagnostik & IGD 24 Jam',
     desc: 'Laboratorium klinis, radiologi MRI, dan penanganan gawat darurat cepat.',
     img: '/images/landing/service-diag.jpg',
-  },
-];
-
-const POLYCLINICS = [
-  {
-    name: 'Poli Penyakit Dalam',
-    doctor: 'dr. Budi Santoso, Sp.PD',
-    schedule: 'Senin – Sabtu • 08:00 - 14:00',
-    image: '/images/landing/doc-budi.jpg',
-  },
-  {
-    name: 'Poli Kesehatan Anak',
-    doctor: 'dr. Siti Aminah, Sp.A',
-    schedule: 'Senin – Sabtu • 08:00 - 16:00',
-    image: '/images/landing/doc-siti.jpg',
-  },
-  {
-    name: 'Poli Kebidanan & Kandungan',
-    doctor: 'dr. Hendra Wijaya, Sp.OG',
-    schedule: 'Senin – Jumat • 09:00 - 15:00',
-    image: '/images/landing/doc-aditya.jpg',
-  },
-  {
-    name: 'Poli Jantung & Pembuluh',
-    doctor: 'dr. Aditya Pratama, Sp.JP',
-    schedule: 'Senin – Jumat • 09:00 - 14:00',
-    image: '/images/landing/doc-aditya.jpg',
-  },
-  {
-    name: 'Poli Gigi & Mulut',
-    doctor: 'drg. Rina Kusuma',
-    schedule: 'Senin – Sabtu • 08:00 - 17:00',
-    image: '/images/landing/poli-icon.png',
-  },
-  {
-    name: 'Poli Kesehatan Mata',
-    doctor: 'dr. Maya Lestari, Sp.M',
-    schedule: 'Senin – Jumat • 10:00 - 15:00',
-    image: '/images/landing/doc-maya.png',
   },
 ];
 
@@ -123,9 +85,11 @@ const TESTIMONIALS = [
 ];
 
 export const LandingView: React.FC = () => {
+  const { overview, failed } = usePublicPracticeOverview();
   const [openAcc, setOpenAcc] = useState<string>('acc-1');
   const [activeNav, setActiveNav] = useState<string>('beranda');
   const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const lenisRef = useRef<Lenis | null>(null);
 
   useEffect(() => {
@@ -255,17 +219,20 @@ export const LandingView: React.FC = () => {
     setActiveNav(id);
     const target = document.getElementById(id);
     if (!target) return;
+    const headerBottom = headerRef.current?.getBoundingClientRect().bottom ?? 78;
+    const top = window.scrollY + target.getBoundingClientRect().top - headerBottom - 12;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (lenisRef.current) {
-      lenisRef.current.scrollTo(target, { offset: -90 });
+      lenisRef.current.scrollTo(top, { immediate: reduceMotion });
     } else {
-      target.scrollIntoView({ behavior: 'smooth' });
+      window.scrollTo({ top, behavior: reduceMotion ? 'instant' : 'smooth' });
     }
   }
 
   return (
-    <div ref={rootRef} className="min-h-screen bg-white text-slate-800">
+    <div ref={rootRef} className="min-h-screen bg-white text-slate-800 xl:[zoom:0.9]">
       {/* 1. Floating Curved Pill Navbar */}
-      <header className="fixed left-0 right-0 top-3.5 z-40 mx-auto w-[min(1280px,calc(100%-32px))] rounded-full border border-slate-200/80 bg-white/95 px-5 py-2.5 shadow-[0_10px_30px_-12px_rgba(15,23,42,0.14)] backdrop-blur-md sm:px-7">
+      <header ref={headerRef} className="fixed left-0 right-0 top-3.5 z-40 mx-auto w-[min(1280px,calc(100%-32px))] rounded-full border border-slate-200/80 bg-white/95 px-5 py-2.5 shadow-[0_10px_30px_-12px_rgba(15,23,42,0.14)] backdrop-blur-md sm:px-7">
         <div className="flex items-center justify-between gap-6">
           <Link href="/" className="inline-flex items-center gap-2.5 no-underline">
             <img
@@ -347,11 +314,11 @@ export const LandingView: React.FC = () => {
                       className="-ml-2 h-[34px] w-[34px] rounded-full border-2 border-white object-cover"
                     />
                     <span className="-ml-2 inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border-2 border-white bg-[#62b6b8] text-[11px] font-bold text-white">
-                      50+
+                      {overview?.activeDoctors ?? '–'}
                     </span>
                   </div>
                   <span className="text-xs font-semibold leading-[1.3] text-slate-800">
-                    50+ Dokter
+                    {overview?.activeDoctors ?? '–'} Dokter
                     <br />
                     Spesialis
                   </span>
@@ -393,20 +360,19 @@ export const LandingView: React.FC = () => {
             </div>
             <div className="lp-anim-stat flex flex-col items-center gap-1.5">
               <strong className="text-[clamp(2.1rem,3.5vw,3rem)] font-extrabold leading-none text-white">
-                50+
+                {overview?.activeDoctors ?? '–'}
               </strong>
               <span className="text-sm font-medium text-[#9bd3d4]">Dokter Spesialis</span>
             </div>
             <div className="lp-anim-stat flex flex-col items-center gap-1.5">
               <strong className="text-[clamp(2.1rem,3.5vw,3rem)] font-extrabold leading-none text-white">
-                9+
+                {overview?.activePolyclinics ?? '–'}
               </strong>
               <span className="text-sm font-medium text-[#9bd3d4]">Poliklinik Aktif</span>
             </div>
           </div>
           <p className="relative z-10 mt-[26px] text-[13px] text-slate-300">
-            Berdasarkan data layanan rawat jalan, IGD 24 jam, dan rawat inap RS Prima secara
-            realtime.
+            Jumlah dokter dan poliklinik aktif mengikuti data admin RS Prima.
           </p>
         </div>
       </section>
@@ -628,40 +594,7 @@ export const LandingView: React.FC = () => {
         </div>
       </section>
 
-      {/* 8. Poliklinik & Dokter Spesialis */}
-      <section
-        id="poliklinik"
-        className="mx-auto w-[min(1344px,calc(100%-48px))] scroll-mt-24 pb-3 pt-16"
-      >
-        <div className="mb-9 text-center">
-          <h2 className="m-0 text-[clamp(1.7rem,2.5vw,2.25rem)] font-extrabold tracking-[-0.02em] text-[#0d4a4f]">
-            Poliklinik &amp; <span className="text-[#16a34a]">Dokter Spesialis</span>
-          </h2>
-          <p className="mt-2 text-[14.5px] text-slate-500">
-            Jadwal praktik dokter spesialis terpadu untuk layanan rawat jalan setiap hari
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {POLYCLINICS.map((p) => (
-            <article
-              key={p.name}
-              className="lp-anim-card flex items-center justify-between gap-3 rounded-[18px] border border-slate-200 bg-slate-50 px-5 py-[22px] transition-colors hover:border-[#0d5c63]/40"
-            >
-              <div className="flex flex-col gap-1.5">
-                <h3 className="m-0 text-[17px] font-bold text-slate-800">{p.name}</h3>
-                <p className="m-0 text-[13.5px] font-semibold text-[#0b878a]">{p.doctor}</p>
-                <span className="text-[12.5px] text-slate-500">{p.schedule}</span>
-              </div>
-              <img
-                src={p.image}
-                alt={p.doctor}
-                className="h-[82px] w-[82px] shrink-0 rounded-2xl object-cover object-top mix-blend-multiply"
-              />
-            </article>
-          ))}
-        </div>
-      </section>
+      <PublicPracticeSchedule hours={overview?.practiceHours ?? null} failed={failed} />
 
       {/* 8C. Jaringan & Transformasi Digital RS Prima (Posisi ke-2 dari bawah) */}
       <section className="mx-auto w-[min(1344px,calc(100%-48px))] pt-16">

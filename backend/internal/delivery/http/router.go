@@ -34,6 +34,9 @@ func NewRouter(
 	registerRead(api, "/health", healthHandler.Check)
 	registerAuthRoutes(api.Group("/auth"), requireAuth, authHandler, passwordResetHandler, adminHandler)
 	if adminHandler != nil {
+		public := api.Group("/public")
+		registerRead(public, "/practice-hours", adminHandler.PublicPracticeHours)
+		registerRead(public, "/practice-overview", adminHandler.PublicPracticeOverview)
 		registerAdminRoutes(api.Group("/admin", requireAuth, allowRoles(domain.RoleAdmin)), adminHandler)
 	}
 	registerQueueRoutes(api.Group("/queue"), requireAuth, limitQueueReads, queueHandler, adminHandler)
